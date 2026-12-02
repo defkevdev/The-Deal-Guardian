@@ -1,5 +1,5 @@
 import React, { useState } from 'react';
-import { motion } from 'motion/react';
+import { AnimatePresence, motion } from 'motion/react';
 import {
   ShieldAlert,
   ShieldCheck,
@@ -12,12 +12,16 @@ import {
   FileWarning,
   ArrowRight,
   BookOpen,
+  Sparkles,
+  Loader2,
+  ChevronUp,
 } from 'lucide-react';
-import { ContractAnalysis } from '../types';
+import { ContractAnalysis, CounterOfferTone } from '../types';
 import { trackUsageEvent } from '../services/analytics';
 import { useLanguage } from '../i18n/LanguageContext';
 import type { TranslationBundle } from '../i18n/translations';
 import { FairnessGaugeGraphic, StudioPillarEmblem } from './LuxuryInfographics';
+import { buildClauseCounterOffer } from '../utils/counterOfferBuilder';
 
 interface AnalysisReportProps {
   analysis: ContractAnalysis;
@@ -80,18 +84,404 @@ function getRiskStyle(riskLevel: string) {
   return { textClass: 'text-emerald-400', Icon: ShieldCheck };
 }
 
+const TONE_ORDER: CounterOfferTone[] = [
+  'compromise',
+  'protective',
+  'master_publishing',
+];
+
+interface ClauseCounterState {
+  isOpen: boolean;
+  tone: CounterOfferTone;
+  drafts: Partial<Record<CounterOfferTone, string>>;
+  isRefining: boolean;
+  copied: boolean;
+  refineError: string | null;
+}
+
 export const AnalysisReport: React.FC<AnalysisReportProps> = ({
   analysis,
   fileName,
   onReset,
   onOpenGuide,
 }) => {
-  const { t } = useLanguage();
+  const { locale, t } = useLanguage();
   const r = t.report;
+  const cco = r.clauseCounterOffer;
   const [copiedEmail, setCopiedEmail] = useState(false);
+  const [clauseStates, setClauseStates] = useState<Record<string, ClauseCounterState>>({});
 
   const scoreInfo = getScorePresentation(analysis.fairnessScore, r);
   const ScoreIcon = scoreInfo.Icon;
+
+  const getClauseDraft = (
+    key: string,
+    tone: CounterOfferTone,
+    clauseTitle: string,
+    clauseReference: string,
+    explanation: string,
+    impact?: string
+  ) => {
+    const existing = clauseStates[key]?.drafts?.[tone];
+    if (typeof existing === 'string') return existing;
+    return buildClauseCounterOffer({
+      clauseTitle,
+      clauseReference,
+      explanation,
+      impact,
+      counterOfferStrategy: analysis.counterOfferStrategy,
+      tone,
+      locale,
+    });
+  };
+
+  const toggleClauseCounter = (
+    key: string,
+    clauseTitle: string,
+    clauseReference: string,
+    explanation: string,
+    impact?: string
+  ) => {
+    setClauseStates((prev) => {
+      const cur = prev[key];
+      const nextOpen = !cur?.isOpen;
+      const tone: CounterOfferTone = cur?.tone ?? 'compromise';
+      const existingDraft = cur?.drafts?.[tone];
+      const initialDraft =
+        typeof existingDraft === 'string'
+          ? existingDraft
+          : buildClauseCounterOffer({
+              clauseTitle,
+              clauseReference,
+              explanation,
+              impact,
+              counterOfferStrategy: analysis.counterOfferStrategy,
+              tone,
+              locale,
+            });
+      return {
+        ...prev,
+        [key]: {
+          isOpen: nextOpen,
+          tone,
+          drafts: { ...(cur?.drafts ?? {}), [tone]: initialDraft },
+          isRefining: false,
+          copied: false,
+          refineError: null,
+        },
+      };
+    });
+  };
+
+  const selectClauseTone = (
+    key: string,
+    tone: CounterOfferTone,
+    clauseTitle: string,
+    clauseReference: string,
+    explanation: string,
+    impact?: string
+  ) => {
+    setClauseStates((prev) => {
+      const cur = prev[key];
+      const existingDraft = cur?.drafts?.[tone];
+      const draftText =
+        typeof existingDraft === 'string'
+          ? existingDraft
+          : buildClauseCounterOffer({
+              clauseTitle,
+              clauseReference,
+              explanation,
+              impact,
+              counterOfferStrategy: analysis.counterOfferStrategy,
+              tone,
+              locale,
+            });
+      return {
+        ...prev,
+        [key]: {
+          isOpen: true,
+          tone,
+          drafts: { ...(cur?.drafts ?? {}), [tone]: draftText },
+          isRefining: false,
+          copied: false,
+          refineError: null,
+        },
+      };
+    });
+  };
+
+  const updateClauseDraft = (key: string, tone: CounterOfferTone, value: string) => {
+    setClauseStates((prev) => {
+      const cur = prev[key];
+      if (!cur) return prev;
+      return {
+        ...prev,
+        [key]: {
+          ...cur,
+          drafts: { ...cur.drafts, [tone]: value },
+        },
+      };
+    });
+  };
+
+  const handleCopyClauseCounter = async (
+    key: string,
+    text: string,
+    tone: CounterOfferTone
+  ) => {
+    try {
+      await navigator.clipboard.writeText(text);
+    } catch {
+      const textarea = document.createElement('textarea');
+      textarea.value = text;
+      textarea.style.position = 'fixed';
+      textarea.style.opacity = '0';
+      document.body.appendChild(textarea);
+      textarea.select();
+      document.execCommand('copy');
+      document.body.removeChild(textarea);
+    }
+    setClauseStates((prev) => {
+      const cur = prev[key];
+      if (!cur) return prev;
+      return { ...prev, [key]: { ...cur, copied: true } };
+    });
+    window.setTimeout(() => {
+      setClauseStates((prev) => {
+        const cur = prev[key];
+        if (!cur) return prev;
+        return { ...prev, [key]: { ...cur, copied: false } };
+      });
+    }, 2200);
+    void trackUsageEvent('email_copy', 'scanner', `counter_offer:${tone}:${key}`);
+  };
+
+  const handleAiRefineClause = async (
+    key: string,
+    tone: CounterOfferTone,
+    clauseTitle: string,
+    clauseReference: string,
+    explanation: string,
+    impact?: string
+  ) => {
+    setClauseStates((prev) => {
+      const cur = prev[key];
+      if (!cur) return prev;
+      return { ...prev, [key]: { ...cur, isRefining: true, refineError: null } };
+    });
+
+    try {
+      const response = await fetch('/api/counter-offer', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          clauseTitle,
+          clauseReference,
+          explanation,
+          impact,
+          tone,
+          language: locale,
+        }),
+      });
+      const payload = await response.json().catch(() => null);
+      if (!response.ok || !payload || typeof payload.message !== 'string') {
+        const msg =
+          payload && typeof payload.error === 'string'
+            ? payload.error
+            : t.apiErrors.networkError;
+        setClauseStates((prev) => {
+          const cur = prev[key];
+          if (!cur) return prev;
+          return { ...prev, [key]: { ...cur, isRefining: false, refineError: msg } };
+        });
+        return;
+      }
+
+      setClauseStates((prev) => {
+        const cur = prev[key];
+        if (!cur) return prev;
+        return {
+          ...prev,
+          [key]: {
+            ...cur,
+            isRefining: false,
+            refineError: null,
+            drafts: { ...cur.drafts, [tone]: payload.message },
+          },
+        };
+      });
+    } catch {
+      setClauseStates((prev) => {
+        const cur = prev[key];
+        if (!cur) return prev;
+        return {
+          ...prev,
+          [key]: { ...cur, isRefining: false, refineError: t.apiErrors.networkError },
+        };
+      });
+    }
+  };
+
+  const renderClauseCounterPanel = (
+    key: string,
+    clauseTitle: string,
+    clauseReference: string,
+    explanation: string,
+    impact?: string
+  ) => {
+    const state = clauseStates[key];
+    const isOpen = Boolean(state?.isOpen);
+    const activeTone: CounterOfferTone = state?.tone ?? 'compromise';
+    const currentText = isOpen
+      ? getClauseDraft(key, activeTone, clauseTitle, clauseReference, explanation, impact)
+      : '';
+
+    return (
+      <div className="pt-2 space-y-3">
+        <div className="flex flex-wrap items-center gap-2">
+          <button
+            type="button"
+            onClick={() =>
+              toggleClauseCounter(key, clauseTitle, clauseReference, explanation, impact)
+            }
+            aria-expanded={isOpen}
+            className={`inline-flex items-center gap-1.5 rounded-lg border px-3 py-1.5 text-xs font-semibold transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#D4AF37] whitespace-nowrap ${
+              isOpen
+                ? 'border-[#D4AF37] bg-[#1E1A10] text-[#D4AF37]'
+                : 'border-[#D4AF37]/45 bg-[#13110B] text-[#E5C158] hover:border-[#D4AF37] hover:bg-[#1E1A10]'
+            }`}
+          >
+            {isOpen ? (
+              <ChevronUp className="h-3.5 w-3.5" aria-hidden="true" />
+            ) : (
+              <Swords className="h-3.5 w-3.5" aria-hidden="true" />
+            )}
+            <span>{isOpen ? cco.closeBtn : cco.triggerBtn}</span>
+          </button>
+        </div>
+
+        <AnimatePresence initial={false}>
+          {isOpen && (
+            <motion.div
+              initial={{ opacity: 0, height: 0 }}
+              animate={{ opacity: 1, height: 'auto' }}
+              exit={{ opacity: 0, height: 0 }}
+              transition={{ duration: 0.18, ease: [0.16, 1, 0.3, 1] }}
+              className="overflow-hidden"
+            >
+              <div className="rounded-lg border border-[#D4AF37]/35 bg-[#0B0B0E] p-4 space-y-3">
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <span className="text-[11px] font-medium text-zinc-400">
+                    {cco.toneLabel}
+                  </span>
+                  <div className="flex flex-wrap items-center gap-1.5">
+                    {TONE_ORDER.map((tone) => {
+                      const active = activeTone === tone;
+                      return (
+                        <button
+                          key={tone}
+                          type="button"
+                          onClick={() =>
+                            selectClauseTone(
+                              key,
+                              tone,
+                              clauseTitle,
+                              clauseReference,
+                              explanation,
+                              impact
+                            )
+                          }
+                          aria-pressed={active}
+                          className={`rounded-md border px-2.5 py-1 text-[11px] font-medium transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#D4AF37] whitespace-nowrap ${
+                            active
+                              ? 'border-[#D4AF37] bg-[#D4AF37] text-zinc-950 font-semibold'
+                              : 'border-zinc-800 bg-zinc-900 text-zinc-300 hover:border-zinc-600 hover:text-white'
+                          }`}
+                        >
+                          {cco.tones[tone]}
+                        </button>
+                      );
+                    })}
+                  </div>
+                </div>
+
+                <textarea
+                  rows={4}
+                  value={currentText}
+                  onChange={(e) => updateClauseDraft(key, activeTone, e.target.value)}
+                  className="w-full rounded-lg border border-zinc-800 bg-[#09090B] p-3 text-xs leading-relaxed text-zinc-100 focus:border-[#D4AF37] focus:outline-none focus:ring-1 focus:ring-[#D4AF37]"
+                />
+
+                {state?.refineError && (
+                  <p className="text-[11px] text-red-300" role="alert">
+                    {state.refineError}
+                  </p>
+                )}
+
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <p className="text-[11px] text-zinc-500">{cco.hintText}</p>
+
+                  <div className="flex flex-wrap items-center gap-2">
+                    <button
+                      type="button"
+                      disabled={state?.isRefining}
+                      onClick={() =>
+                        void handleAiRefineClause(
+                          key,
+                          activeTone,
+                          clauseTitle,
+                          clauseReference,
+                          explanation,
+                          impact
+                        )
+                      }
+                      className="studio-btn-secondary inline-flex items-center gap-1.5 rounded-lg border border-zinc-700 bg-zinc-900 px-3 py-1.5 text-xs font-medium text-zinc-200 hover:border-[#D4AF37]/60 hover:text-white focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#D4AF37] disabled:opacity-60 whitespace-nowrap"
+                    >
+                      {state?.isRefining ? (
+                        <>
+                          <Loader2 className="h-3.5 w-3.5 animate-spin text-[#D4AF37]" aria-hidden="true" />
+                          <span>{cco.aiRefiningBtn}</span>
+                        </>
+                      ) : (
+                        <>
+                          <Sparkles className="h-3.5 w-3.5 text-[#D4AF37]" aria-hidden="true" />
+                          <span>{cco.aiRefineBtn}</span>
+                        </>
+                      )}
+                    </button>
+
+                    <button
+                      type="button"
+                      onClick={() =>
+                        void handleCopyClauseCounter(key, currentText, activeTone)
+                      }
+                      className={`studio-cta inline-flex items-center gap-1.5 rounded-lg px-3.5 py-1.5 text-xs font-bold focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#D4AF37] whitespace-nowrap ${
+                        state?.copied
+                          ? 'bg-emerald-500 text-zinc-950'
+                          : 'bg-[#D4AF37] text-zinc-950 hover:bg-[#E5C158]'
+                      }`}
+                    >
+                      {state?.copied ? (
+                        <>
+                          <Check className="h-3.5 w-3.5" aria-hidden="true" />
+                          <span>{cco.copiedBtn}</span>
+                        </>
+                      ) : (
+                        <>
+                          <Copy className="h-3.5 w-3.5" aria-hidden="true" />
+                          <span>{cco.copyBtn}</span>
+                        </>
+                      )}
+                    </button>
+                  </div>
+                </div>
+              </div>
+            </motion.div>
+          )}
+        </AnimatePresence>
+      </div>
+    );
+  };
 
   const fullEmailText = `Subject: ${analysis.negotiationDraft.subject}\n\n${analysis.negotiationDraft.body}`;
 
@@ -276,6 +666,13 @@ export const AnalysisReport: React.FC<AnalysisReportProps> = ({
                 <p className="text-xs leading-relaxed text-red-300">
                   {r.artistImpactLabel} {flag.impact}
                 </p>
+                {renderClauseCounterPanel(
+                  `red-${idx}`,
+                  flag.title,
+                  flag.clauseReference,
+                  flag.explanation,
+                  flag.impact
+                )}
               </div>
             ))}
           </div>
@@ -315,6 +712,12 @@ export const AnalysisReport: React.FC<AnalysisReportProps> = ({
                   </span>
                 </div>
                 <p className="text-sm leading-relaxed text-zinc-300">{flag.explanation}</p>
+                {renderClauseCounterPanel(
+                  `yellow-${idx}`,
+                  flag.title,
+                  flag.clauseReference,
+                  flag.explanation
+                )}
               </div>
             ))}
           </div>

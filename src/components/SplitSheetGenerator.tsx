@@ -14,16 +14,39 @@ import {
   Download,
   X,
   Loader2,
+  RotateCcw,
+  FileCheck2,
+  ShieldAlert,
+  ArrowRight,
 } from 'lucide-react';
-import { Collaborator, SplitSheetData } from '../types';
+import {
+  Collaborator,
+  ContractAnalysis,
+  SplitCheckStatus,
+  SplitContractCheckResult,
+  SplitSheetData,
+} from '../types';
 import { trackUsageEvent } from '../services/analytics';
 import { useLanguage } from '../i18n/LanguageContext';
 import { TRANSLATIONS } from '../i18n/translations';
 import { LiveSplitProportionBar } from './LuxuryInfographics';
 import { renderSplitSheetPng } from '../utils/splitSheetImage';
+import { buildDeterministicSplitCheck } from '../utils/splitContractCheck';
+
+interface UploadedFileInfo {
+  name: string;
+  base64: string;
+  mimeType: string;
+  sizeLabel: string;
+}
 
 interface SplitSheetGeneratorProps {
   onOpenGuide?: () => void;
+  contractText?: string;
+  onContractTextChange?: (text: string) => void;
+  uploadedFile?: UploadedFileInfo | null;
+  analysis?: ContractAnalysis | null;
+  onGoToScanner?: () => void;
 }
 
 const TDG_LOGO_SRC = '/assets/aistudio/______________TDG________________9163fdaa.png';
@@ -49,23 +72,21 @@ function mapRoleAcrossLocales(currentRole: string, targetPresets: string[]): str
   return targetPresets[0] || currentRole;
 }
 
-export const SplitSheetGenerator: React.FC<SplitSheetGeneratorProps> = ({
-  onOpenGuide,
-}) => {
-  const { locale, t } = useLanguage();
-  const s = t.splitSheet;
-
-  const [data, setData] = useState<SplitSheetData>(() => ({
+function createInitialSplitSheet(
+  rolePresets: string[],
+  defaultNotes: string
+): SplitSheetData {
+  return {
     songTitle: '',
     artistProject: '',
     agreementDate: new Date().toISOString().split('T')[0],
     isrc: '',
-    notes: s.defaultNotes,
+    notes: defaultNotes,
     collaborators: [
       {
         id: 'collab-1',
         name: '',
-        role: s.rolePresets[0],
+        role: rolePresets[0] || 'Vocalist',
         contact: '',
         publishingShare: 50,
         masterShare: 50,
@@ -73,13 +94,29 @@ export const SplitSheetGenerator: React.FC<SplitSheetGeneratorProps> = ({
       {
         id: 'collab-2',
         name: '',
-        role: s.rolePresets[3],
+        role: rolePresets[1] || 'Producer/Beatmaker',
         contact: '',
         publishingShare: 50,
         masterShare: 50,
       },
     ],
-  }));
+  };
+}
+
+export const SplitSheetGenerator: React.FC<SplitSheetGeneratorProps> = ({
+  onOpenGuide,
+  contractText = '',
+  onContractTextChange,
+  uploadedFile = null,
+  analysis = null,
+  onGoToScanner,
+}) => {
+  const { locale, t } = useLanguage();
+  const s = t.splitSheet;
+
+  const [data, setData] = useState<SplitSheetData>(() =>
+    createInitialSplitSheet(s.rolePresets, s.defaultNotes)
+  );
   const [copiedSummary, setCopiedSummary] = useState(false);
   const [logoLoadFailed, setLogoLoadFailed] = useState(false);
   const [isGeneratingOverview, setIsGeneratingOverview] = useState(false);
@@ -87,6 +124,24 @@ export const SplitSheetGenerator: React.FC<SplitSheetGeneratorProps> = ({
     dataUrl: string;
     fileName: string;
   } | null>(null);
+  const [localContractText, setLocalContractText] = useState(contractText);
+  const [showContractCheck, setShowContractCheck] = useState(false);
+  const [isCheckingContract, setIsCheckingContract] = useState(false);
+  const [contractCheckResult, setContractCheckResult] =
+    useState<SplitContractCheckResult | null>(null);
+
+  useEffect(() => {
+    setLocalContractText(contractText);
+  }, [contractText]);
+
+  const effectiveContractText = onContractTextChange ? contractText : localContractText;
+  const handleContractDraftChange = (next: string) => {
+    if (onContractTextChange) {
+      onContractTextChange(next);
+    } else {
+      setLocalContractText(next);
+    }
+  };
 
   // Sync default roles & default notes smoothly when user switches language
   useEffect(() => {
@@ -112,21 +167,108 @@ export const SplitSheetGenerator: React.FC<SplitSheetGeneratorProps> = ({
   const isPublishingValid = Math.abs(totalPublishing - 100) < 0.01;
   const isMasterValid = Math.abs(totalMaster - 100) < 0.01;
 
-  const addCollaborator = () => {
+  const addCollaborator = (presetIndex?: number) => {
+    const chosenRole =
+      typeof presetIndex === 'number' && s.rolePresets[presetIndex]
+        ? s.rolePresets[presetIndex]
+        : s.rolePresets[1] || s.rolePresets[0];
     setData((prev) => ({
       ...prev,
       collaborators: [
         ...prev.collaborators,
         {
-          id: `collab-${Date.now()}`,
+          id: `collab-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
           name: '',
-          role: s.rolePresets[1],
+          role: chosenRole,
           contact: '',
           publishingShare: 0,
           masterShare: 0,
         },
       ],
     }));
+  };
+
+  const handleResetForm = () => {
+    setData(createInitialSplitSheet(s.rolePresets, s.defaultNotes));
+    setOverviewImage(null);
+    setContractCheckResult(null);
+    setShowContractCheck(false);
+  };
+
+  const hasContractSource = Boolean(
+    analysis || effectiveContractText.trim().length > 0 || uploadedFile
+  );
+
+  const runContractComparison = async (scrollIntoView = false) => {
+    setShowContractCheck(true);
+
+    if (scrollIntoView) {
+      window.setTimeout(() => {
+        document
+          .getElementById('split-contract-check-panel')
+          ?.scrollIntoView({ behavior: 'smooth', block: 'nearest' });
+      }, 60);
+    }
+
+    if (!analysis && !effectiveContractText.trim() && !uploadedFile) {
+      setContractCheckResult(null);
+      return;
+    }
+
+    setIsCheckingContract(true);
+    const fallbackResult = buildDeterministicSplitCheck({
+      splitSheet: data,
+      totalPublishing,
+      totalMaster,
+      contractText: effectiveContractText,
+      analysis,
+      fileName: uploadedFile?.name,
+      locale,
+    });
+
+    const controller = new AbortController();
+    const timeoutId = window.setTimeout(() => controller.abort(), 35_000);
+
+    try {
+      const response = await fetch('/api/check-split-contract', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        signal: controller.signal,
+        body: JSON.stringify({
+          splitSheet: data,
+          totalPublishing,
+          totalMaster,
+          contractText: effectiveContractText.trim() || undefined,
+          fileBase64: uploadedFile?.base64 || undefined,
+          mimeType: uploadedFile?.mimeType || undefined,
+          analysis: analysis || undefined,
+          language: locale,
+        }),
+      });
+
+      const payload = await response.json().catch(() => null);
+      if (response.ok && payload && Array.isArray(payload.findings)) {
+        setContractCheckResult({
+          overallStatus: payload.overallStatus,
+          summary: payload.summary || fallbackResult.summary,
+          findings: payload.findings,
+          sourceLabel: fallbackResult.sourceLabel,
+        });
+      } else {
+        setContractCheckResult(fallbackResult);
+      }
+    } catch {
+      setContractCheckResult(fallbackResult);
+    } finally {
+      window.clearTimeout(timeoutId);
+      setIsCheckingContract(false);
+    }
+
+    void trackUsageEvent(
+      'split_sheet_copy',
+      'split-sheet',
+      `contract_check:${data.collaborators.length}`
+    );
   };
 
   const removeCollaborator = (id: string) => {
@@ -291,16 +433,27 @@ export const SplitSheetGenerator: React.FC<SplitSheetGeneratorProps> = ({
           </p>
         </div>
 
-        {onOpenGuide && (
+        <div className="flex flex-wrap items-center gap-2 self-start sm:self-auto">
           <button
             type="button"
-            onClick={onOpenGuide}
-            className="studio-btn-secondary inline-flex items-center gap-2 self-start rounded-lg border border-zinc-700 bg-zinc-900 px-3.5 py-2 text-xs font-medium text-zinc-200 hover:border-[#D4AF37]/60 hover:text-white focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#D4AF37] whitespace-nowrap shrink-0 sm:self-auto"
+            onClick={handleResetForm}
+            className="studio-btn-secondary inline-flex items-center gap-1.5 rounded-lg border border-zinc-700 bg-zinc-900 px-3.5 py-2 text-xs font-medium text-zinc-200 hover:border-red-500/50 hover:text-white focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#D4AF37] whitespace-nowrap shrink-0"
           >
-            <BookOpen className="h-3.5 w-3.5 text-[#D4AF37]" aria-hidden="true" />
-            <span>{s.guideBtn}</span>
+            <RotateCcw className="h-3.5 w-3.5 text-zinc-400" aria-hidden="true" />
+            <span>{s.resetFormBtn}</span>
           </button>
-        )}
+
+          {onOpenGuide && (
+            <button
+              type="button"
+              onClick={onOpenGuide}
+              className="studio-btn-secondary inline-flex items-center gap-2 rounded-lg border border-zinc-700 bg-zinc-900 px-3.5 py-2 text-xs font-medium text-zinc-200 hover:border-[#D4AF37]/60 hover:text-white focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#D4AF37] whitespace-nowrap shrink-0"
+            >
+              <BookOpen className="h-3.5 w-3.5 text-[#D4AF37]" aria-hidden="true" />
+              <span>{s.guideBtn}</span>
+            </button>
+          )}
+        </div>
       </div>
 
       {/* Main 2-Column Studio Workspace */}
@@ -390,13 +543,30 @@ export const SplitSheetGenerator: React.FC<SplitSheetGeneratorProps> = ({
 
                 <button
                   type="button"
-                  onClick={addCollaborator}
+                  onClick={() => addCollaborator()}
                   className="studio-cta inline-flex items-center gap-1.5 rounded-lg bg-[#D4AF37] px-3 py-2 text-xs font-bold text-zinc-950 hover:bg-[#E5C158] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#D4AF37] whitespace-nowrap shrink-0"
                 >
                   <Plus className="h-3.5 w-3.5" aria-hidden="true" />
                   <span>{s.addCollabBtn}</span>
                 </button>
               </div>
+            </div>
+
+            {/* Quick Music Role Preset Buttons */}
+            <div className="flex flex-wrap items-center gap-2">
+              <span className="text-[11px] font-medium text-zinc-400">
+                {s.quickRolesLabel}
+              </span>
+              {s.quickRoleButtons.map((preset) => (
+                <button
+                  key={preset.presetIndex}
+                  type="button"
+                  onClick={() => addCollaborator(preset.presetIndex)}
+                  className="studio-btn-secondary inline-flex items-center gap-1 rounded-md border border-zinc-800 bg-[#09090B] px-2.5 py-1 text-[11px] font-medium text-zinc-200 hover:border-[#D4AF37]/60 hover:text-[#D4AF37] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#D4AF37] whitespace-nowrap"
+                >
+                  <span>{preset.label}</span>
+                </button>
+              ))}
             </div>
 
             {/* Live Percentage Validation Strip */}
@@ -575,12 +745,224 @@ export const SplitSheetGenerator: React.FC<SplitSheetGeneratorProps> = ({
               />
             </div>
           </div>
+
+          {/* Contract Cross-Check Panel */}
+          <div
+            id="split-contract-check-panel"
+            className="rounded-xl border border-zinc-800 bg-[#111114] p-5 sm:p-6 space-y-4"
+          >
+            <div className="flex flex-wrap items-center justify-between gap-3">
+              <div className="flex items-center gap-2">
+                <FileCheck2 className="h-4 w-4 text-[#D4AF37]" aria-hidden="true" />
+                <h2 className="font-display text-base font-semibold text-white">
+                  {s.contractCheck.panelTitle}
+                </h2>
+              </div>
+
+              <div className="flex items-center gap-2">
+                <button
+                  type="button"
+                  disabled={isCheckingContract}
+                  onClick={() => void runContractComparison(false)}
+                  className="studio-btn-secondary inline-flex items-center gap-1.5 rounded-lg border border-[#D4AF37]/50 bg-[#15130D] px-3.5 py-2 text-xs font-semibold text-[#D4AF37] hover:border-[#D4AF37] hover:bg-[#1E1A10] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#D4AF37] disabled:opacity-60 whitespace-nowrap shrink-0"
+                >
+                  {isCheckingContract ? (
+                    <>
+                      <Loader2 className="h-3.5 w-3.5 animate-spin" aria-hidden="true" />
+                      <span>{s.checkingContractBtn}</span>
+                    </>
+                  ) : (
+                    <>
+                      <FileCheck2 className="h-3.5 w-3.5" aria-hidden="true" />
+                      <span>{s.checkContractBtn}</span>
+                    </>
+                  )}
+                </button>
+
+                {showContractCheck && (
+                  <button
+                    type="button"
+                    onClick={() => setShowContractCheck(false)}
+                    aria-label={s.contractCheck.closePanelAria}
+                    className="inline-flex h-8 w-8 items-center justify-center rounded-lg border border-zinc-800 bg-zinc-900 text-zinc-400 hover:border-zinc-600 hover:text-white"
+                  >
+                    <X className="h-3.5 w-3.5" />
+                  </button>
+                )}
+              </div>
+            </div>
+
+            <AnimatePresence initial={false}>
+              {showContractCheck && (
+                <motion.div
+                  initial={{ opacity: 0, height: 0 }}
+                  animate={{ opacity: 1, height: 'auto' }}
+                  exit={{ opacity: 0, height: 0 }}
+                  transition={{ duration: 0.18, ease: [0.16, 1, 0.3, 1] }}
+                  className="overflow-hidden"
+                >
+                  <div className="space-y-4 border-t border-zinc-800 pt-4">
+                    {!hasContractSource ? (
+                      <div className="space-y-3 rounded-lg border border-zinc-800 bg-[#09090B] p-4">
+                        <div className="space-y-1">
+                          <p className="text-xs font-semibold text-white">
+                            {s.contractCheck.noContractTitle}
+                          </p>
+                          <p className="text-xs leading-relaxed text-zinc-400">
+                            {s.contractCheck.noContractDesc}
+                          </p>
+                        </div>
+                        <textarea
+                          rows={4}
+                          value={effectiveContractText}
+                          onChange={(e) => handleContractDraftChange(e.target.value)}
+                          placeholder={s.contractCheck.pastePlaceholder}
+                          className="w-full rounded-lg border border-zinc-800 bg-[#111114] p-3 text-xs leading-relaxed text-zinc-100 placeholder:text-zinc-600 focus:border-[#D4AF37] focus:outline-none focus:ring-1 focus:ring-[#D4AF37]"
+                        />
+                        <div className="flex flex-wrap items-center gap-2.5">
+                          <button
+                            type="button"
+                            disabled={!effectiveContractText.trim() || isCheckingContract}
+                            onClick={() => void runContractComparison(false)}
+                            className="studio-cta inline-flex items-center gap-1.5 rounded-lg bg-[#D4AF37] px-3.5 py-2 text-xs font-bold text-zinc-950 hover:bg-[#E5C158] disabled:cursor-not-allowed disabled:bg-zinc-800 disabled:text-zinc-500 whitespace-nowrap"
+                          >
+                            <FileCheck2 className="h-3.5 w-3.5" aria-hidden="true" />
+                            <span>{s.contractCheck.runCheckNowBtn}</span>
+                          </button>
+
+                          {onGoToScanner && (
+                            <button
+                              type="button"
+                              onClick={onGoToScanner}
+                              className="studio-btn-secondary inline-flex items-center gap-1.5 rounded-lg border border-zinc-700 bg-zinc-900 px-3.5 py-2 text-xs font-medium text-zinc-200 hover:border-[#D4AF37]/60 hover:text-white whitespace-nowrap"
+                            >
+                              <span>{s.contractCheck.goToScannerBtn}</span>
+                              <ArrowRight className="h-3.5 w-3.5 text-[#D4AF37]" aria-hidden="true" />
+                            </button>
+                          )}
+                        </div>
+                      </div>
+                    ) : isCheckingContract ? (
+                      <div className="flex items-center gap-2.5 rounded-lg border border-zinc-800 bg-[#09090B] p-4 text-xs text-zinc-300">
+                        <Loader2 className="h-4 w-4 animate-spin text-[#D4AF37]" aria-hidden="true" />
+                        <span>{s.checkingContractBtn}</span>
+                      </div>
+                    ) : contractCheckResult ? (
+                      <div className="space-y-3">
+                        {/* Overall Status Banner */}
+                        {(() => {
+                          const statusMeta: Record<
+                            SplitCheckStatus,
+                            {
+                              border: string;
+                              bg: string;
+                              text: string;
+                              label: string;
+                              Icon: typeof CheckCircle2;
+                            }
+                          > = {
+                            aligned: {
+                              border: 'border-emerald-900/60',
+                              bg: 'bg-[#0B1410]',
+                              text: 'text-emerald-400',
+                              label: s.contractCheck.statusAligned,
+                              Icon: CheckCircle2,
+                            },
+                            warning: {
+                              border: 'border-[#D4AF37]/40',
+                              bg: 'bg-[#13110B]',
+                              text: 'text-[#D4AF37]',
+                              label: s.contractCheck.statusWarning,
+                              Icon: AlertTriangle,
+                            },
+                            conflict: {
+                              border: 'border-red-900/60',
+                              bg: 'bg-[#15090B]',
+                              text: 'text-red-400',
+                              label: s.contractCheck.statusConflict,
+                              Icon: ShieldAlert,
+                            },
+                          };
+                          const meta = statusMeta[contractCheckResult.overallStatus];
+                          const StatusIcon = meta.Icon;
+
+                          return (
+                            <div className={`rounded-lg border ${meta.border} ${meta.bg} p-4 space-y-1.5`}>
+                              <div className="flex flex-wrap items-center justify-between gap-2">
+                                <span className={`inline-flex items-center gap-1.5 text-xs font-bold ${meta.text}`}>
+                                  <StatusIcon className="h-4 w-4 shrink-0" aria-hidden="true" />
+                                  <span>{meta.label}</span>
+                                </span>
+                                <span className="font-mono text-[11px] text-zinc-400">
+                                  {s.contractCheck.sourcePrefix} {contractCheckResult.sourceLabel}
+                                </span>
+                              </div>
+                              <p className="text-xs leading-relaxed text-zinc-200">
+                                {contractCheckResult.summary}
+                              </p>
+                            </div>
+                          );
+                        })()}
+
+                        {/* Findings List */}
+                        <div className="divide-y divide-zinc-800/80 rounded-lg border border-zinc-800 bg-[#09090B] px-4">
+                          {contractCheckResult.findings.map((finding, fIdx) => {
+                            const badgeColor =
+                              finding.status === 'aligned'
+                                ? 'text-emerald-400'
+                                : finding.status === 'conflict'
+                                ? 'text-red-400'
+                                : 'text-[#D4AF37]';
+                            const statusText =
+                              finding.status === 'aligned'
+                                ? s.contractCheck.statusAligned
+                                : finding.status === 'conflict'
+                                ? s.contractCheck.statusConflict
+                                : s.contractCheck.statusWarning;
+
+                            return (
+                              <div key={fIdx} className="py-3.5 space-y-1.5">
+                                <div className="flex flex-wrap items-baseline justify-between gap-2">
+                                  <p className="text-xs font-semibold text-white">
+                                    {fIdx + 1}. {finding.title}
+                                  </p>
+                                  <span className={`font-mono text-[11px] font-semibold ${badgeColor}`}>
+                                    {statusText}
+                                  </span>
+                                </div>
+                                <p className="text-[11px] leading-relaxed text-zinc-400">
+                                  <span className="font-medium text-zinc-300">
+                                    {s.contractCheck.clauseLabel}{' '}
+                                  </span>
+                                  {finding.contractClause}
+                                </p>
+                                <p className="text-[11px] leading-relaxed text-zinc-400">
+                                  <span className="font-medium text-zinc-300">
+                                    {s.contractCheck.splitLabel}{' '}
+                                  </span>
+                                  {finding.splitComparison}
+                                </p>
+                                <p className="text-[11px] leading-relaxed text-[#E5C158]">
+                                  <span className="font-medium">{s.contractCheck.recommendLabel} </span>
+                                  {finding.recommendation}
+                                </p>
+                              </div>
+                            );
+                          })}
+                        </div>
+                      </div>
+                    ) : null}
+                  </div>
+                </motion.div>
+              )}
+            </AnimatePresence>
+          </div>
         </div>
 
         {/* Right Column: Live Split Sheet Confirmation Document */}
-        <div className="space-y-4 lg:sticky lg:top-6 lg:col-span-5">
+        <div className="space-y-4 lg:sticky lg:top-24 lg:col-span-5">
           {/* Action Buttons */}
-          <div className="no-print flex flex-wrap items-center gap-3">
+          <div className="no-print flex flex-wrap items-center gap-2.5">
             <button
               type="button"
               onClick={handleOpenOverview}
@@ -607,6 +989,25 @@ export const SplitSheetGenerator: React.FC<SplitSheetGeneratorProps> = ({
             >
               <Printer className="h-4 w-4" aria-hidden="true" />
               <span>{s.printPdfBtn}</span>
+            </button>
+
+            <button
+              type="button"
+              disabled={isCheckingContract}
+              onClick={() => void runContractComparison(true)}
+              className="studio-btn-secondary flex w-full items-center justify-center gap-2 rounded-lg border border-[#D4AF37]/45 bg-[#15130D] px-4 py-2.5 text-xs font-semibold text-[#D4AF37] hover:border-[#D4AF37] hover:bg-[#1E1A10] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#D4AF37] disabled:opacity-60 whitespace-nowrap"
+            >
+              {isCheckingContract ? (
+                <>
+                  <Loader2 className="h-3.5 w-3.5 animate-spin" aria-hidden="true" />
+                  <span>{s.checkingContractBtn}</span>
+                </>
+              ) : (
+                <>
+                  <FileCheck2 className="h-3.5 w-3.5" aria-hidden="true" />
+                  <span>{s.checkContractBtn}</span>
+                </>
+              )}
             </button>
           </div>
 

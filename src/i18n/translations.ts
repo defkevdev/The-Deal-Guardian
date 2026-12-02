@@ -18,6 +18,18 @@ export interface TranslationBundle {
   footer: {
     left: string;
     right: string;
+    termsBtn: string;
+  };
+  tosModal: {
+    eyebrow: string;
+    title: string;
+    subtitle: string;
+    closeAria: string;
+    acknowledgeBtn: string;
+    sections: Array<{
+      heading: string;
+      body: string;
+    }>;
   };
   contactModal: {
     title: string;
@@ -182,6 +194,21 @@ export interface TranslationBundle {
       splitBtn: string;
       scanBtn: string;
     };
+    overviewCard: {
+      eyebrow: string;
+      toolsTitle: string;
+      tool1Label: string;
+      tool1Summary: string;
+      tool2Label: string;
+      tool2Summary: string;
+      pillarsTitle: string;
+      pillars: [
+        { code: string; title: string; summary: string },
+        { code: string; title: string; summary: string },
+        { code: string; title: string; summary: string },
+        { code: string; title: string; summary: string },
+      ];
+    };
   };
   scanner: {
     eyebrow: [string, string, string];
@@ -251,6 +278,21 @@ export interface TranslationBundle {
     copiedBtn: string;
     copyBtn: string;
     subjectLabel: string;
+    clauseCounterOffer: {
+      triggerBtn: string;
+      closeBtn: string;
+      toneLabel: string;
+      tones: {
+        compromise: string;
+        protective: string;
+        master_publishing: string;
+      };
+      aiRefineBtn: string;
+      aiRefiningBtn: string;
+      copyBtn: string;
+      copiedBtn: string;
+      hintText: string;
+    };
   };
   splitSheet: {
     eyebrow: [string, string, string];
@@ -284,6 +326,27 @@ export interface TranslationBundle {
     notesLabel: string;
     defaultNotes: string;
     rolePresets: string[];
+    quickRolesLabel: string;
+    quickRoleButtons: Array<{ presetIndex: number; label: string }>;
+    resetFormBtn: string;
+    checkContractBtn: string;
+    checkingContractBtn: string;
+    contractCheck: {
+      panelTitle: string;
+      sourcePrefix: string;
+      statusAligned: string;
+      statusWarning: string;
+      statusConflict: string;
+      clauseLabel: string;
+      splitLabel: string;
+      recommendLabel: string;
+      noContractTitle: string;
+      noContractDesc: string;
+      pastePlaceholder: string;
+      runCheckNowBtn: string;
+      goToScannerBtn: string;
+      closePanelAria: string;
+    };
     copiedSummaryBtn: string;
     copySummaryBtn: string;
     overviewBtn: string;
@@ -494,6 +557,32 @@ export const TRANSLATIONS: Record<Locale, TranslationBundle> = {
     footer: {
       left: 'The Deal Guardian · เครื่องมือวิเคราะห์สัญญาและใบแบ่งสิทธิ์สำหรับศิลปินอิสระและครีเอเตอร์',
       right: 'ผลวิเคราะห์ใช้เพื่อช่วยเตรียมข้อมูลเจรจาต่อรองเบื้องต้น ไม่ใช่คำปรึกษาทางกฎหมายอย่างเป็นทางการ',
+      termsBtn: 'Terms of Service (ข้อกำหนดและข้อจำกัดความรับผิด)',
+    },
+    tosModal: {
+      eyebrow: 'Legal Disclaimer & Terms of Service',
+      title: 'ข้อกำหนดการใช้งานและข้อจำกัดความรับผิด',
+      subtitle: 'โปรดอ่านเงื่อนไขและข้อจำกัดความรับผิดชอบด้านล่างก่อนนำข้อมูลหรือเอกสารไปใช้งานจริง',
+      closeAria: 'ปิดหน้าต่างข้อกำหนดการใช้งาน',
+      acknowledgeBtn: 'รับทราบและปิด',
+      sections: [
+        {
+          heading: '1. ไม่ใช่คำปรึกษาทางกฎหมาย (No Legal Advice)',
+          body: 'บริการ ข้อมูล ผลวิเคราะห์สัญญาจาก AI ร่างอีเมลต่อรอง คำตอบจากแชทบอท และแบบฟอร์มใบ Split Sheet บนเว็บไซต์ The Deal Guardian จัดทำขึ้นเพื่อให้ข้อมูลเบื้องต้นและการเตรียมตัวเท่านั้น มิใช่คำปรึกษาทางกฎหมายอย่างเป็นทางการ ไม่ใช่บริการของสำนักงานกฎหมายหรือทนายความ และไม่ก่อให้เกิดความสัมพันธ์ระหว่างทนายความกับลูกความแต่อย่างใด',
+        },
+        {
+          heading: '2. ผู้ใช้งานเป็นผู้รับผิดชอบแต่เพียงผู้เดียว (User Responsibility)',
+          body: 'การตัดสินใจเชื่อถือ นำข้อมูล ผลวิเคราะห์ หรือเอกสารจากเว็บไซต์นี้ไปปรับใช้ เจรจาต่อรอง หรือลงนามในสัญญาที่มีผลผูกพันทางกฎหมาย ถือเป็นการตัดสินใจและความเสี่ยงของผู้ใช้งานเองทั้งสิ้น หากเกิดข้อผิดพลาด ความเข้าใจคลาดเคลื่อน ข้อพิพาท หรือปัญหาทางกฎหมายใดๆ ผู้ใช้งานเป็นผู้รับผิดชอบแต่เพียงผู้เดียว ทางเว็บไซต์ไม่เกี่ยวข้องด้วย',
+        },
+        {
+          heading: '3. การยกเว้นความรับผิดชอบทุกกรณี (No Liability)',
+          body: 'The Deal Guardian ผู้ก่อตั้ง และผู้พัฒนา ให้บริการระบบนี้ “ตามสภาพที่เป็นอยู่” (As-Is) โดยไม่รับประกันความถูกต้อง ความสมบูรณ์ หรือความเหมาะสมทางกฎหมาย และขอปฏิเสธความรับผิดชอบทั้งหมดต่อความสูญเสีย ค่าเสียหาย ข้อพิพาท การฟ้องร้อง การสูญเสียรายได้ หรือความเสียหายทางกฎหมายทั้งทางตรงและทางอ้อมที่เกิดจากการใช้งานเว็บไซต์นี้ในทุกกรณี',
+        },
+        {
+          heading: '4. คำแนะนำก่อนลงนามในสัญญาจริง',
+          body: 'ข้อกฎหมายและแนวปฏิบัติในอุตสาหกรรมบันเทิงแตกต่างกันไปตามแต่ละกรณีและเขตอำนาจศาล ผู้ใช้งานควรตรวจสอบเอกสารด้วยตนเองอย่างรอบคอบ และปรึกษาทนายความหรือผู้เชี่ยวชาญด้านกฎหมายที่มีใบอนุญาตก่อนลงนามในสัญญาหรือตกลงแบ่งสิทธิ์ใดๆ',
+        },
+      ],
     },
     contactModal: {
       title: 'Contact Us',
@@ -718,6 +807,21 @@ export const TRANSLATIONS: Record<Locale, TranslationBundle> = {
         splitBtn: 'ไปหน้า Split Sheet',
         scanBtn: 'เริ่มสแกนสัญญาเลย',
       },
+      overviewCard: {
+        eyebrow: 'ภาพรวมเครื่องมือ & 4 แกนตรวจสัญญา',
+        toolsTitle: '2 เครื่องมือหลัก',
+        tool1Label: 'สแกนสัญญา (Contract Scanner)',
+        tool1Summary: 'ชี้ Red Flags, ให้คะแนน 0–10 และร่างคำแย้งกลับพร้อมก๊อปปี้',
+        tool2Label: 'สร้างใบแบ่งส่วนแบ่ง (Split Sheet)',
+        tool2Summary: 'แบ่ง Pub/Master ครบ 100%, เทียบข้อสัญญา และบันทึกภาพ/PDF',
+        pillarsTitle: '4 แกนหลักที่ตรวจสอบ',
+        pillars: [
+          { code: '01', title: 'Fairness Score 0–10', summary: 'วัดความแฟร์ของดีลเทียบมาตรฐานอุตสาหกรรม' },
+          { code: '02', title: 'Ownership & Rights', summary: 'จับกับดักยึด Master / Publishing ตลอดกาล' },
+          { code: '03', title: 'Money & Deductions', summary: 'แฉค่าหักแฝง รอบจ่ายช้า และ Kill Fee' },
+          { code: '04', title: 'Control & Lock-in', summary: 'เช็กผูกขาดข้ามหมวดและต่อสัญญาอัตโนมัติ' },
+        ],
+      },
     },
     scanner: {
       eyebrow: [
@@ -808,6 +912,21 @@ export const TRANSLATIONS: Record<Locale, TranslationBundle> = {
       copiedBtn: 'คัดลอกแล้ว (Copied)',
       copyBtn: 'Copy Email',
       subjectLabel: 'หัวข้ออีเมล (Subject):',
+      clauseCounterOffer: {
+        triggerBtn: 'Counter-Offer / จุดแย้งกลับ',
+        closeBtn: 'ซ่อนข้อความโต้แย้ง',
+        toneLabel: 'เลือกโทนการเจรจา:',
+        tones: {
+          compromise: 'ประนีประนอม',
+          protective: 'ปกป้องสิทธิ์เต็มที่',
+          master_publishing: 'ขอแก้สัดส่วน Master & Publishing',
+        },
+        aiRefineBtn: 'เกลาข้อความด้วย AI',
+        aiRefiningBtn: 'กำลังเกลาข้อความ...',
+        copyBtn: 'คัดลอกข้อความโต้แย้ง',
+        copiedBtn: 'คัดลอกแล้ว',
+        hintText: 'แก้ไขตัวเลขหรือชื่อคู่สัญญาในกล่องข้อความด้านล่างได้ทันทีก่อนกดคัดลอก',
+      },
     },
     splitSheet: {
       eyebrow: [
@@ -847,13 +966,40 @@ export const TRANSLATIONS: Record<Locale, TranslationBundle> = {
       defaultNotes:
         'ทุกฝ่ายตกลงแบ่งสิทธิ์ตามสัดส่วนที่ระบุไว้ในเอกสารนี้ และสามารถใช้ยืนยันต่อองค์กรจัดเก็บค่าลิขสิทธิ์หรือผู้จัดจำหน่าย (Distributor) ได้',
       rolePresets: [
-        'Artist / Vocalist (ศิลปินหลัก)',
-        'Songwriter / Lyricist (ผู้แต่งคำร้อง)',
+        'Vocalist (นักร้อง)',
+        'Producer/Beatmaker (โปรดิวเซอร์)',
+        'Mix/Master (มิกซ์/มาสเตอร์)',
+        'Lyricist (ผู้แต่งคำร้อง)',
         'Composer / Melody (ผู้แต่งทำนอง)',
-        'Producer / Beatmaker (โปรดิวเซอร์)',
-        'Arranger / Mixing (เรียบเรียง)',
         'Featured Artist (ศิลปินรับเชิญ)',
       ],
+      quickRolesLabel: 'เพิ่มบทบาทด่วน (Presets):',
+      quickRoleButtons: [
+        { presetIndex: 0, label: '+ Vocalist' },
+        { presetIndex: 1, label: '+ Producer/Beatmaker' },
+        { presetIndex: 2, label: '+ Mix/Master' },
+        { presetIndex: 3, label: '+ Lyricist' },
+      ],
+      resetFormBtn: 'รีเซ็ตฟอร์ม',
+      checkContractBtn: 'เช็กกับข้อสัญญา',
+      checkingContractBtn: 'กำลังเทียบกับข้อสัญญา...',
+      contractCheck: {
+        panelTitle: 'ผลเปรียบเทียบ Split Sheet กับข้อสัญญา',
+        sourcePrefix: 'อ้างอิงจาก:',
+        statusAligned: 'สอดคล้องกับสัญญา',
+        statusWarning: 'ควรตรวจสอบเพิ่มเติม',
+        statusConflict: 'พบจุดขัดแย้งกับสัญญา',
+        clauseLabel: 'เงื่อนไขในสัญญา:',
+        splitLabel: 'ข้อมูลใน Split Sheet:',
+        recommendLabel: 'คำแนะนำ:',
+        noContractTitle: 'ยังไม่มีข้อมูลสัญญาสำหรับเปรียบเทียบ',
+        noContractDesc:
+          'วางข้อความสัญญาหรือเงื่อนไขการแบ่งสิทธิ์ด้านล่างเพื่อเช็กทันที หรือไปสแกนสัญญาที่หน้า Contract Scanner ก่อนได้',
+        pastePlaceholder: 'วางข้อความข้อสัญญาส่วน Master / Publishing / Royalty ที่นี่...',
+        runCheckNowBtn: 'เริ่มเช็กกับข้อความนี้',
+        goToScannerBtn: 'ไปหน้า Contract Scanner',
+        closePanelAria: 'ปิดผลเช็กข้อสัญญา',
+      },
       copiedSummaryBtn: 'คัดลอกสรุปแล้ว',
       copySummaryBtn: 'คัดลอกสรุปข้อความ',
       overviewBtn: 'ดูภาพรวม',
@@ -1085,6 +1231,32 @@ export const TRANSLATIONS: Record<Locale, TranslationBundle> = {
     footer: {
       left: 'The Deal Guardian · Contract & Split Sheet toolkit for independent artists and creators',
       right: 'AI analysis supports deal preparation and negotiation and does not constitute formal legal advice.',
+      termsBtn: 'Terms of Service',
+    },
+    tosModal: {
+      eyebrow: 'Legal Disclaimer & Terms of Service',
+      title: 'Terms of Service & Legal Disclaimer',
+      subtitle: 'Please review these terms and limitations of liability before relying on any output or template.',
+      closeAria: 'Close Terms of Service modal',
+      acknowledgeBtn: 'I Understand',
+      sections: [
+        {
+          heading: '1. No Legal Advice or Attorney-Client Relationship',
+          body: 'All features on The Deal Guardian—including AI contract scans, negotiation drafts, assistant replies, and Split Sheet templates—are provided strictly for general informational and preparation purposes. Nothing on this site constitutes formal legal advice, legal representation, or creates an attorney-client relationship.',
+        },
+        {
+          heading: '2. Sole Responsibility of the User',
+          body: 'You are solely responsible for how you interpret, edit, negotiate, sign, or enforce any contract or Split Sheet. If any error, omission, dispute, financial loss, or legal issue arises from using this website or relying on its outputs, you assume 100% of the responsibility and risk; the website and its creator are not involved or liable.',
+        },
+        {
+          heading: '3. Disclaimer of Warranties & Limitation of Liability',
+          body: 'This website and its tools are provided strictly "AS IS" without warranties of accuracy, completeness, or legal enforceability. Under no circumstances shall The Deal Guardian, its founder, or its contributors be liable for any direct, indirect, incidental, or consequential damages, lawsuits, or legal disputes resulting from your use of this service.',
+        },
+        {
+          heading: '4. Consult a Licensed Attorney',
+          body: 'Laws and industry standards vary by jurisdiction and deal context. Always review final agreements carefully and consult a qualified, licensed attorney before signing binding contracts or transferring rights.',
+        },
+      ],
     },
     contactModal: {
       title: 'Contact Us',
@@ -1309,6 +1481,21 @@ export const TRANSLATIONS: Record<Locale, TranslationBundle> = {
         splitBtn: 'Open Split Sheet',
         scanBtn: 'Analyze a Contract',
       },
+      overviewCard: {
+        eyebrow: 'Toolkit & 4-Pillar Snapshot',
+        toolsTitle: '2 Core Tools',
+        tool1Label: 'Contract Scanner',
+        tool1Summary: 'Flag traps, score fairness 0–10 & copy clause counter-offers',
+        tool2Label: 'Split Sheet Generator',
+        tool2Summary: 'Validate 100% Pub/Master splits, cross-check deals & export',
+        pillarsTitle: '4 Audit Pillars',
+        pillars: [
+          { code: '01', title: 'Fairness Score 0–10', summary: 'Instant benchmark against fair industry deals' },
+          { code: '02', title: 'Ownership & Rights', summary: 'Catch perpetual Master & Publishing buyouts' },
+          { code: '03', title: 'Money & Deductions', summary: 'Spot hidden fees, Net-90 waits & Kill Fees' },
+          { code: '04', title: 'Control & Lock-in', summary: 'Audit exclusivity & unilateral auto-renewals' },
+        ],
+      },
     },
     scanner: {
       eyebrow: [
@@ -1399,6 +1586,21 @@ export const TRANSLATIONS: Record<Locale, TranslationBundle> = {
       copiedBtn: 'Copied',
       copyBtn: 'Copy Email',
       subjectLabel: 'Subject:',
+      clauseCounterOffer: {
+        triggerBtn: 'Counter-Offer / Objection',
+        closeBtn: 'Hide Counter-Offer',
+        toneLabel: 'Negotiation Tone:',
+        tones: {
+          compromise: 'Compromise',
+          protective: 'Maximum Protection',
+          master_publishing: 'Revise Master & Publishing',
+        },
+        aiRefineBtn: 'Refine with AI',
+        aiRefiningBtn: 'Refining...',
+        copyBtn: 'Copy Counter-Offer',
+        copiedBtn: 'Copied',
+        hintText: 'You can edit names or percentages below before copying into your email or chat.',
+      },
     },
     splitSheet: {
       eyebrow: [
@@ -1438,13 +1640,40 @@ export const TRANSLATIONS: Record<Locale, TranslationBundle> = {
       defaultNotes:
         'All parties agree to the ownership splits stated in this document, which may be used as confirmation with Performing Rights Organizations (PRO) and music distributors.',
       rolePresets: [
-        'Artist / Vocalist',
-        'Songwriter / Lyricist',
+        'Vocalist',
+        'Producer/Beatmaker',
+        'Mix/Master',
+        'Lyricist',
         'Composer / Melody',
-        'Producer / Beatmaker',
-        'Arranger / Mixing Engineer',
         'Featured Artist',
       ],
+      quickRolesLabel: 'Quick Role Presets:',
+      quickRoleButtons: [
+        { presetIndex: 0, label: '+ Vocalist' },
+        { presetIndex: 1, label: '+ Producer/Beatmaker' },
+        { presetIndex: 2, label: '+ Mix/Master' },
+        { presetIndex: 3, label: '+ Lyricist' },
+      ],
+      resetFormBtn: 'Reset Form',
+      checkContractBtn: 'Check Against Contract',
+      checkingContractBtn: 'Checking Contract...',
+      contractCheck: {
+        panelTitle: 'Split Sheet vs. Contract Comparison',
+        sourcePrefix: 'Source:',
+        statusAligned: 'Aligned with Contract',
+        statusWarning: 'Needs Review',
+        statusConflict: 'Conflict Detected',
+        clauseLabel: 'Contract Term:',
+        splitLabel: 'Split Sheet:',
+        recommendLabel: 'Recommendation:',
+        noContractTitle: 'No Contract Loaded Yet',
+        noContractDesc:
+          'Paste key contract clauses below to check your splits immediately, or scan a full PDF in Contract Scanner first.',
+        pastePlaceholder: 'Paste Master / Publishing / Royalty contract clauses here...',
+        runCheckNowBtn: 'Check Against Pasted Text',
+        goToScannerBtn: 'Open Contract Scanner',
+        closePanelAria: 'Close contract comparison panel',
+      },
       copiedSummaryBtn: 'Summary Copied',
       copySummaryBtn: 'Copy Text Summary',
       overviewBtn: 'View Overview',
@@ -1676,6 +1905,32 @@ export const TRANSLATIONS: Record<Locale, TranslationBundle> = {
     footer: {
       left: 'The Deal Guardian · 面向独立音乐人、词曲作者与创作者的合约审核及版权分成工具',
       right: 'AI 分析结果仅供谈判准备与风险提示参考，不构成正式法律意见。',
+      termsBtn: 'Terms of Service (服务条款与免责声明)',
+    },
+    tosModal: {
+      eyebrow: 'Legal Disclaimer & Terms of Service',
+      title: '服务条款与法律免责声明',
+      subtitle: '在使用本网站分析结果、谈判邮件或版权分成表前，请仔细阅读以下免责条款',
+      closeAria: '关闭服务条款窗口',
+      acknowledgeBtn: '我已了解并关闭',
+      sections: [
+        {
+          heading: '1. 不构成正式法律意见 (No Legal Advice)',
+          body: 'The Deal Guardian 提供的所有内容，包括 AI 合约扫描报告、谈判邮件草稿、智能助手回复及版权分成表 (Split Sheet) 模板，均仅作信息参考与谈判准备用途，不构成任何形式的正式法律意见或律师服务，亦不建立律师与委托人关系。',
+        },
+        {
+          heading: '2. 用户自行承担全部责任 (User Sole Responsibility)',
+          body: '用户基于本网站生成的信息、建议或文档所做出的任何修改、谈判、签署合约或法律行为，均由用户自行判断并承担全部风险与法律责任。若因使用本网站内容而产生任何错误、纠纷、损失或法律问题，均由用户自行负责，本网站及创始人概不涉入亦不承担任何责任。',
+        },
+        {
+          heading: '3. 免责与责任限制 (No Liability)',
+          body: '本平台按“现状 (As-Is)”提供服务，不对 AI 输出结果的准确性、完整性或法律效力作出任何明示或暗示的保证。在任何情况下，The Deal Guardian 及其创始人或开发者均不对因使用或无法使用本服务而导致的任何直接、间接、附带损害、经济损失或法律纠纷承担任何责任。',
+        },
+        {
+          heading: '4. 签署前建议咨询执业律师',
+          body: '不同国家与地区的著作权及合同法律规定存在差异。在签署任何具有法律约束力的协议或进行版权分配前，请务必自行核实条款并咨询当地持牌专业律师。',
+        },
+      ],
     },
     contactModal: {
       title: '联系我们 (Contact Us)',
@@ -1898,6 +2153,21 @@ export const TRANSLATIONS: Record<Locale, TranslationBundle> = {
         splitBtn: '前往分成表工具',
         scanBtn: '立即扫描合约',
       },
+      overviewCard: {
+        eyebrow: '核心工具概览与四大审核维度',
+        toolsTitle: '2 大核心工具',
+        tool1Label: '合约扫描 (Contract Scanner)',
+        tool1Summary: '标出红旗风险、0–10 评分，一键生成条款反制话术',
+        tool2Label: '版权分成表 (Split Sheet)',
+        tool2Summary: '校验 100% 词曲/母带分成、比对合约并导出图片或 PDF',
+        pillarsTitle: '4 大审核支柱',
+        pillars: [
+          { code: '01', title: 'Fairness Score 0–10', summary: '对照行业公平标准快速评分' },
+          { code: '02', title: 'Ownership & Rights', summary: '识别永久买断 Master 与词曲陷阱' },
+          { code: '03', title: 'Money & Deductions', summary: '揭露隐性扣费、长账期与 Kill Fee' },
+          { code: '04', title: 'Control & Lock-in', summary: '排查排他限制与单方面自动续约' },
+        ],
+      },
     },
     scanner: {
       eyebrow: [
@@ -1987,6 +2257,21 @@ export const TRANSLATIONS: Record<Locale, TranslationBundle> = {
       copiedBtn: '已复制 (Copied)',
       copyBtn: 'Copy Email',
       subjectLabel: '邮件主题 (Subject)：',
+      clauseCounterOffer: {
+        triggerBtn: 'Counter-Offer / 反驳与修改建议',
+        closeBtn: '收起反制文本',
+        toneLabel: '选择谈判语气：',
+        tones: {
+          compromise: '温和折中',
+          protective: '全面维权',
+          master_publishing: '调整 Master & Publishing 比例',
+        },
+        aiRefineBtn: 'AI 润色文本',
+        aiRefiningBtn: '正在润色...',
+        copyBtn: '复制反制文本',
+        copiedBtn: '已复制',
+        hintText: '复制前可直接在下方文本框内微调人名、年限或百分比。',
+      },
     },
     splitSheet: {
       eyebrow: [
@@ -2026,13 +2311,40 @@ export const TRANSLATIONS: Record<Locale, TranslationBundle> = {
       defaultNotes:
         '各方同意按照本文件所列比例分配版权权益，本文件可作为向版权集体管理组织 (PRO) 及数字音乐发行商确认分成之依据。',
       rolePresets: [
-        'Artist / Vocalist (主唱艺人)',
-        'Songwriter / Lyricist (作词人)',
+        'Vocalist (主唱)',
+        'Producer/Beatmaker (制作人/编曲)',
+        'Mix/Master (混音/母带)',
+        'Lyricist (作词人)',
         'Composer / Melody (作曲人)',
-        'Producer / Beatmaker (制作人/编曲)',
-        'Arranger / Mixing (混音/母带)',
         'Featured Artist (特邀合作艺人)',
       ],
+      quickRolesLabel: '快捷添加常见角色 (Presets)：',
+      quickRoleButtons: [
+        { presetIndex: 0, label: '+ Vocalist' },
+        { presetIndex: 1, label: '+ Producer/Beatmaker' },
+        { presetIndex: 2, label: '+ Mix/Master' },
+        { presetIndex: 3, label: '+ Lyricist' },
+      ],
+      resetFormBtn: '重置表单',
+      checkContractBtn: '比对合约条款',
+      checkingContractBtn: '正在比对合约...',
+      contractCheck: {
+        panelTitle: 'Split Sheet 与合约条款比对结果',
+        sourcePrefix: '依据来源：',
+        statusAligned: '与合约一致',
+        statusWarning: '建议核实细节',
+        statusConflict: '存在条款冲突',
+        clauseLabel: '合约条款：',
+        splitLabel: '分成表内容：',
+        recommendLabel: '修改建议：',
+        noContractTitle: '尚未加载合约内容',
+        noContractDesc:
+          '请先在下方粘贴主合约中的版权或版税条款以立即核验，或前往合约扫描器扫描完整 PDF。',
+        pastePlaceholder: '在此粘贴合约中的 Master / Publishing / 版税分配条款...',
+        runCheckNowBtn: '立即比对此文本',
+        goToScannerBtn: '前往合约扫描器',
+        closePanelAria: '关闭合约比对面板',
+      },
       copiedSummaryBtn: '已复制分成摘要',
       copySummaryBtn: '复制文本摘要',
       overviewBtn: '查看概览',

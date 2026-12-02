@@ -3,7 +3,7 @@ import express from 'express';
 import fs from 'fs';
 import path from 'path';
 import { fileURLToPath } from 'url';
-import { GoogleGenAI, ThinkingLevel, Type } from '@google/genai';
+import { GoogleGenAI, Type } from '@google/genai';
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
@@ -305,6 +305,7 @@ const API_ERROR_TEXT: Record<
     timeoutAnalyze: string;
     invalidKey: string;
     forbidden: string;
+    modelNotFound: string;
     quota: string;
     unavailable: string;
     genericAnalyze: string;
@@ -316,6 +317,8 @@ const API_ERROR_TEXT: Record<
     chatQuota: string;
     chatUnavailable: string;
     chatGeneric: string;
+    counterEmpty: string;
+    splitCheckMissing: string;
   }
 > = {
   th: {
@@ -326,7 +329,9 @@ const API_ERROR_TEXT: Record<
     timeoutAnalyze: 'การเชื่อมต่อ Gemini API ใช้เวลานานเกินกำหนด (Timeout 45 วินาที) กรุณาลองใหม่อีกครั้งหรือลดขนาดไฟล์ PDF',
     invalidKey: 'API Key ไม่ถูกต้อง หรือคำขอไม่สมบูรณ์ กรุณาตรวจสอบ GEMINI_API_KEY ใน Settings > Secrets',
     forbidden: 'ไม่มีสิทธิ์ใช้งานโมเดล กรุณาตรวจสอบ GEMINI_API_KEY ใน Settings > Secrets',
-    quota: 'โควตาการใช้งานเต็มชั่วคราว (429) กรุณารอสักครู่แล้วลองสแกนใหม่อีกครั้ง',
+    modelNotFound: 'ไม่พบโมเดล AI หรือชื่อโมเดลไม่ถูกต้อง / ยังไม่รองรับการใช้งาน (404)',
+    quota:
+      'โควตาการใช้งานเต็มชั่วคราว (429) ระบบได้ลองเปลี่ยนโมเดลสำรองแล้วแต่ยังไม่สำเร็จ กรุณารอสักครู่แล้วกดสแกนใหม่อีกครั้ง (ข้อความสัญญาของคุณยังอยู่ครบ)',
     unavailable: 'ระบบ AI กำลังมีผู้ใช้งานหนาแน่นชั่วคราว (503) กรุณารอสักครู่แล้วกดสแกนใหม่อีกครั้ง',
     genericAnalyze: 'เกิดข้อผิดพลาดในการวิเคราะห์สัญญา',
     chatEmpty: 'กรุณาพิมพ์คำถามที่ต้องการสอบถามก่อนส่ง',
@@ -337,6 +342,8 @@ const API_ERROR_TEXT: Record<
     chatQuota: 'มีผู้ใช้งานจำนวนมากชั่วคราว กรุณารอสักครู่แล้วลองใหม่อีกครั้ง',
     chatUnavailable: 'ระบบผู้ช่วยกำลังหนาแน่นชั่วคราว กรุณาลองใหม่อีกครั้ง',
     chatGeneric: 'เกิดข้อผิดพลาดในการเชื่อมต่อระบบผู้ช่วย กรุณาลองใหม่อีกครั้ง',
+    counterEmpty: 'ไม่พบข้อมูลข้อสัญญาสำหรับสร้างข้อความแย้งกลับ',
+    splitCheckMissing: 'กรุณาสแกนสัญญาหรือวางข้อความสัญญาอย่างน้อย 1 ช่องทางก่อนเปรียบเทียบกับ Split Sheet',
   },
   en: {
     missingInput: 'Please upload a PDF contract or paste contract text before analyzing.',
@@ -346,7 +353,9 @@ const API_ERROR_TEXT: Record<
     timeoutAnalyze: 'Analysis timed out after 45 seconds. Please try again or use a smaller PDF.',
     invalidKey: 'Invalid API key or malformed request. Please check GEMINI_API_KEY in Settings > Secrets.',
     forbidden: 'Permission denied for the AI model. Please verify GEMINI_API_KEY in Settings > Secrets.',
-    quota: 'Temporary rate limit reached (429). Please wait a moment and try again.',
+    modelNotFound: 'AI model not found or invalid/unsupported model name (404).',
+    quota:
+      'API quota limit reached (429), including after retrying the backup Flash model. Please wait and try again—your contract text is still preserved.',
     unavailable: 'The AI service is temporarily busy (503). Please try again shortly.',
     genericAnalyze: 'An error occurred while analyzing the contract',
     chatEmpty: 'Please type a question before sending.',
@@ -357,6 +366,8 @@ const API_ERROR_TEXT: Record<
     chatQuota: 'High demand right now. Please wait a moment and try again.',
     chatUnavailable: 'The help assistant is temporarily busy. Please try again.',
     chatGeneric: 'Unable to connect to the help assistant. Please try again.',
+    counterEmpty: 'Missing clause details to generate a counter-offer.',
+    splitCheckMissing: 'Please scan a contract or paste contract text before comparing against your Split Sheet.',
   },
   zh: {
     missingInput: '请先上传合约 PDF 文件或粘贴合约正文后再开始扫描。',
@@ -366,7 +377,9 @@ const API_ERROR_TEXT: Record<
     timeoutAnalyze: '连接 Gemini API 超时（超过 45 秒），请重试或减小 PDF 文件体积。',
     invalidKey: 'API Key 无效或请求参数有误，请检查 Settings > Secrets 中的 GEMINI_API_KEY。',
     forbidden: '无权调用模型，请检查 Settings > Secrets 中的 GEMINI_API_KEY。',
-    quota: '请求频率暂时达到上限 (429)，请稍候片刻再试。',
+    modelNotFound: '未找到指定的 AI 模型或模型名称无效/不受支持 (404)。',
+    quota:
+      'API 配额已达上限 (429)，系统已自动尝试备用 Flash 模型但仍受限。请稍后再试，您输入的合约内容仍已保留。',
     unavailable: 'AI 服务当前繁忙 (503)，请稍候重试。',
     genericAnalyze: '分析合约时发生错误',
     chatEmpty: '请先输入您想咨询的问题后再发送。',
@@ -377,8 +390,75 @@ const API_ERROR_TEXT: Record<
     chatQuota: '当前使用人数较多，请稍候片刻再试。',
     chatUnavailable: '助手服务当前繁忙，请稍后重试。',
     chatGeneric: '连接助手服务时出错，请重试。',
+    counterEmpty: '缺少生成谈判反制文本所需的条款内容。',
+    splitCheckMissing: '请先扫描合约或粘贴合约正文，再与分成表进行比对。',
   },
 };
+
+function extractApiErrorInfo(err: unknown): { status?: number; message: string } {
+  const anyErr = err as {
+    status?: unknown;
+    code?: unknown;
+    message?: unknown;
+    error?: { code?: unknown; message?: unknown };
+  } | null;
+  const statusCandidate = Number(anyErr?.status ?? anyErr?.code ?? anyErr?.error?.code);
+  const status = Number.isFinite(statusCandidate) ? statusCandidate : undefined;
+  const message =
+    err instanceof Error
+      ? err.message
+      : typeof anyErr?.message === 'string'
+      ? anyErr.message
+      : typeof anyErr?.error?.message === 'string'
+      ? anyErr.error.message
+      : String(err ?? '');
+  return { status, message };
+}
+
+function appendApiErrorDetail(base: string, rawMessage: string, lang: AppLanguage): string {
+  const cleaned = rawMessage.trim();
+  if (!cleaned) return base;
+  const label =
+    lang === 'en'
+      ? 'System error'
+      : lang === 'zh'
+      ? '系统错误信息'
+      : 'รายละเอียดจากระบบ';
+  return `${base} (${label}: ${cleaned})`;
+}
+
+function isRateLimitError(err: unknown): boolean {
+  const { status, message } = extractApiErrorInfo(err);
+  if (status === 429) return true;
+  return /429|RESOURCE_EXHAUSTED|rate[\s_-]*limit|too many requests|quota/i.test(message);
+}
+
+function isServiceUnavailableError(err: unknown): boolean {
+  const { status, message } = extractApiErrorInfo(err);
+  if (status === 503) return true;
+  return /503|UNAVAILABLE|overloaded|temporarily busy/i.test(message);
+}
+
+async function waitBeforeRetry(ms: number, signal: AbortSignal): Promise<void> {
+  if (signal.aborted) {
+    const abortErr = new Error('The operation was aborted.');
+    abortErr.name = 'AbortError';
+    throw abortErr;
+  }
+  await new Promise<void>((resolve, reject) => {
+    const timer = setTimeout(() => {
+      signal.removeEventListener('abort', onAbort);
+      resolve();
+    }, ms);
+    const onAbort = () => {
+      clearTimeout(timer);
+      const abortErr = new Error('The operation was aborted.');
+      abortErr.name = 'AbortError';
+      reject(abortErr);
+    };
+    signal.addEventListener('abort', onAbort, { once: true });
+  });
+}
 
 function getGeminiClient() {
   const apiKey = process.env.GEMINI_API_KEY;
@@ -483,10 +563,9 @@ async function startServer() {
 
       parts.push({ text: promptLines.join('\n\n') });
 
-      const runModel = async (
-        modelName: string,
-        thinkingLevel: ThinkingLevel
-      ) => {
+      const GEMINI_MODEL = 'gemini-3.5-flash-lite';
+
+      const runModel = async (modelName: string) => {
         return ai.models.generateContent({
           model: modelName,
           contents: { parts },
@@ -494,9 +573,6 @@ async function startServer() {
             systemInstruction: getAnalysisSystemInstruction(lang),
             responseMimeType: 'application/json',
             responseSchema: analysisResponseSchema,
-            thinkingConfig: {
-              thinkingLevel,
-            },
             abortSignal: controller.signal,
           },
         });
@@ -504,15 +580,36 @@ async function startServer() {
 
       let response;
       try {
-        response = await runModel('gemini-3.1-flash-lite', ThinkingLevel.MINIMAL);
+        response = await runModel(GEMINI_MODEL);
       } catch (primaryErr: unknown) {
-        const errMsg = primaryErr instanceof Error ? primaryErr.message : '';
-        const isTransient =
-          errMsg.includes('503') ||
-          errMsg.includes('UNAVAILABLE') ||
-          errMsg.includes('429');
-        if (isTransient && !controller.signal.aborted) {
-          response = await runModel('gemini-4-hydrogen', ThinkingLevel.LOW);
+        const shouldFallback =
+          (isRateLimitError(primaryErr) || isServiceUnavailableError(primaryErr)) &&
+          !controller.signal.aborted;
+        if (shouldFallback) {
+          console.warn(
+            `[/api/analyze] Primary model (${GEMINI_MODEL}) hit 429/503, automatically retrying once with backup model (${GEMINI_MODEL})...`
+          );
+          try {
+            await waitBeforeRetry(700, controller.signal);
+            response = await runModel(GEMINI_MODEL);
+          } catch (fallbackErr: unknown) {
+            if (fallbackErr instanceof Error && fallbackErr.name === 'AbortError') {
+              throw fallbackErr;
+            }
+            const primaryInfo = extractApiErrorInfo(primaryErr);
+            const fallbackInfo = extractApiErrorInfo(fallbackErr);
+            console.warn(
+              `[/api/analyze] Backup retry (${GEMINI_MODEL}) also failed:`,
+              fallbackErr
+            );
+            const combinedMsg =
+              primaryInfo.message && primaryInfo.message !== fallbackInfo.message
+                ? `${GEMINI_MODEL} (primary): ${primaryInfo.message} | ${GEMINI_MODEL} (retry): ${fallbackInfo.message}`
+                : fallbackInfo.message || primaryInfo.message;
+            const enrichedErr = new Error(combinedMsg) as Error & { status?: number };
+            enrichedErr.status = fallbackInfo.status ?? primaryInfo.status;
+            throw enrichedErr;
+          }
         } else {
           throw primaryErr;
         }
@@ -540,28 +637,46 @@ async function startServer() {
       return res.json(normalized);
     } catch (err: unknown) {
       const isAbort = err instanceof Error && err.name === 'AbortError';
-      const rawMessage = err instanceof Error ? err.message : errText.genericAnalyze;
+      const { status: errStatus, message: rawMessage } = extractApiErrorInfo(err);
       console.error('[/api/analyze] Error:', err);
 
       if (isAbort) {
-        return res.status(504).json({ error: errText.timeoutAnalyze });
+        return res
+          .status(504)
+          .json({ error: appendApiErrorDetail(errText.timeoutAnalyze, rawMessage, lang) });
       }
 
-      if (rawMessage.includes('API_KEY_INVALID') || rawMessage.includes('400')) {
-        return res.status(400).json({ error: errText.invalidKey });
+      if (errStatus === 400 || /API_KEY_INVALID|INVALID_ARGUMENT/i.test(rawMessage)) {
+        return res
+          .status(400)
+          .json({ error: appendApiErrorDetail(errText.invalidKey, rawMessage, lang) });
       }
-      if (rawMessage.includes('PERMISSION_DENIED') || rawMessage.includes('403')) {
-        return res.status(403).json({ error: errText.forbidden });
+      if (errStatus === 403 || /PERMISSION_DENIED/i.test(rawMessage)) {
+        return res
+          .status(403)
+          .json({ error: appendApiErrorDetail(errText.forbidden, rawMessage, lang) });
       }
-      if (rawMessage.includes('RESOURCE_EXHAUSTED') || rawMessage.includes('429')) {
-        return res.status(429).json({ error: errText.quota });
+      if (
+        errStatus === 404 ||
+        /NOT_FOUND|is not found|not supported for generateContent/i.test(rawMessage)
+      ) {
+        return res
+          .status(404)
+          .json({ error: appendApiErrorDetail(errText.modelNotFound, rawMessage, lang) });
       }
-      if (rawMessage.includes('503') || rawMessage.includes('UNAVAILABLE')) {
-        return res.status(503).json({ error: errText.unavailable });
+      if (isRateLimitError(err)) {
+        return res
+          .status(429)
+          .json({ error: appendApiErrorDetail(errText.quota, rawMessage, lang) });
+      }
+      if (isServiceUnavailableError(err)) {
+        return res
+          .status(503)
+          .json({ error: appendApiErrorDetail(errText.unavailable, rawMessage, lang) });
       }
 
       return res.status(500).json({
-        error: `${errText.genericAnalyze}: ${rawMessage}`,
+        error: appendApiErrorDetail(errText.genericAnalyze, rawMessage, lang),
       });
     } finally {
       clearTimeout(timeoutId);
@@ -627,13 +742,14 @@ async function startServer() {
         },
       ];
 
-      const runChatModel = async (modelName: string, thinkingLevel: ThinkingLevel) => {
+      const GEMINI_MODEL = 'gemini-3.5-flash-lite';
+
+      const runChatModel = async (modelName: string) => {
         return ai.models.generateContent({
           model: modelName,
           contents,
           config: {
             systemInstruction: getHelpChatSystemInstruction(lang),
-            thinkingConfig: { thinkingLevel },
             abortSignal: controller.signal,
           },
         });
@@ -641,15 +757,14 @@ async function startServer() {
 
       let response;
       try {
-        response = await runChatModel('gemini-4-hydrogen', ThinkingLevel.LOW);
+        response = await runChatModel(GEMINI_MODEL);
       } catch (primaryErr: unknown) {
-        const errMsg = primaryErr instanceof Error ? primaryErr.message : '';
         const isTransient =
-          errMsg.includes('503') ||
-          errMsg.includes('UNAVAILABLE') ||
-          errMsg.includes('429');
-        if (isTransient && !controller.signal.aborted) {
-          response = await runChatModel('gemini-3.1-flash-lite', ThinkingLevel.MINIMAL);
+          (isRateLimitError(primaryErr) || isServiceUnavailableError(primaryErr)) &&
+          !controller.signal.aborted;
+        if (isTransient) {
+          await waitBeforeRetry(600, controller.signal);
+          response = await runChatModel(GEMINI_MODEL);
         } else {
           throw primaryErr;
         }
@@ -663,20 +778,378 @@ async function startServer() {
       return res.json({ reply });
     } catch (err: unknown) {
       const isAbort = err instanceof Error && err.name === 'AbortError';
-      const rawMessage = err instanceof Error ? err.message : errText.chatGeneric;
+      const { status: errStatus, message: rawMessage } = extractApiErrorInfo(err);
       console.error('[/api/chat] Error:', err);
 
       if (isAbort) {
-        return res.status(504).json({ error: errText.chatTimeout });
+        return res
+          .status(504)
+          .json({ error: appendApiErrorDetail(errText.chatTimeout, rawMessage, lang) });
       }
-      if (rawMessage.includes('RESOURCE_EXHAUSTED') || rawMessage.includes('429')) {
-        return res.status(429).json({ error: errText.chatQuota });
+      if (errStatus === 400 || /API_KEY_INVALID|INVALID_ARGUMENT/i.test(rawMessage)) {
+        return res
+          .status(400)
+          .json({ error: appendApiErrorDetail(errText.invalidKey, rawMessage, lang) });
       }
-      if (rawMessage.includes('503') || rawMessage.includes('UNAVAILABLE')) {
-        return res.status(503).json({ error: errText.chatUnavailable });
+      if (errStatus === 403 || /PERMISSION_DENIED/i.test(rawMessage)) {
+        return res
+          .status(403)
+          .json({ error: appendApiErrorDetail(errText.forbidden, rawMessage, lang) });
+      }
+      if (
+        errStatus === 404 ||
+        /NOT_FOUND|is not found|not supported for generateContent/i.test(rawMessage)
+      ) {
+        return res
+          .status(404)
+          .json({ error: appendApiErrorDetail(errText.modelNotFound, rawMessage, lang) });
+      }
+      if (isRateLimitError(err)) {
+        return res
+          .status(429)
+          .json({ error: appendApiErrorDetail(errText.chatQuota, rawMessage, lang) });
+      }
+      if (isServiceUnavailableError(err)) {
+        return res
+          .status(503)
+          .json({ error: appendApiErrorDetail(errText.chatUnavailable, rawMessage, lang) });
       }
 
-      return res.status(500).json({ error: errText.chatGeneric });
+      return res
+        .status(500)
+        .json({ error: appendApiErrorDetail(errText.chatGeneric, rawMessage, lang) });
+    } finally {
+      clearTimeout(timeoutId);
+    }
+  });
+
+  app.post('/api/counter-offer', async (req, res) => {
+    const controller = new AbortController();
+    const timeoutId = setTimeout(() => controller.abort(), 25_000);
+    const lang = normalizeLanguage(req.body?.language);
+    const errText = API_ERROR_TEXT[lang];
+
+    try {
+      const { clauseTitle, clauseReference, explanation, impact, strategyHint, tone } =
+        req.body ?? {};
+      const cleanTitle = typeof clauseTitle === 'string' ? clauseTitle.trim() : '';
+      const cleanExplanation = typeof explanation === 'string' ? explanation.trim() : '';
+
+      if (!cleanTitle && !cleanExplanation) {
+        return res.status(400).json({ error: errText.counterEmpty });
+      }
+
+      const ai = getGeminiClient();
+      if (!ai) {
+        return res.status(500).json({ error: errText.missingApiKey });
+      }
+
+      const safeTone =
+        tone === 'protective' || tone === 'master_publishing' ? tone : 'compromise';
+      const toneGuidance: Record<string, string> = {
+        compromise:
+          'Tone: Collaborative, diplomatic middle-ground compromise that preserves the deal while adding balanced mutual boundaries.',
+        protective:
+          'Tone: Firm, uncompromising maximum artist/creator protection — insist on removing perpetuity, hidden deductions, or unilateral lock-in.',
+        master_publishing:
+          'Tone: Focused specifically on Master Recording & Publishing rights/split revisions (preserving songwriter Publishing splits, limiting Master license term or converting buyout to fair revenue share).',
+      };
+
+      const guidance = LANGUAGE_OUTPUT_GUIDANCE[lang];
+      const prompt = [
+        `Write a concise, ready-to-copy negotiation objection / counter-offer paragraph strictly in ${guidance.name}.`,
+        toneGuidance[safeTone],
+        `Clause Title: ${cleanTitle || '-'}`,
+        clauseReference ? `Clause Reference: ${String(clauseReference).trim()}` : '',
+        cleanExplanation ? `Why it is risky: ${cleanExplanation}` : '',
+        impact ? `Impact on creator: ${String(impact).trim()}` : '',
+        strategyHint ? `Existing strategy hint: ${String(strategyHint).trim()}` : '',
+        'Output ONLY the ready-to-send counter-offer message text (3-5 clear sentences max, no markdown headers or JSON).',
+      ]
+        .filter(Boolean)
+        .join('\n');
+
+      const GEMINI_MODEL = 'gemini-3.5-flash-lite';
+
+      const runModel = async (modelName: string) =>
+        ai.models.generateContent({
+          model: modelName,
+          contents: prompt,
+          config: {
+            systemInstruction:
+              "You are 'The Deal Guardian', a sharp Music Business Deal Strategist writing copy-pasteable clause negotiation replies for artists.",
+            abortSignal: controller.signal,
+          },
+        });
+
+      let response;
+      try {
+        response = await runModel(GEMINI_MODEL);
+      } catch (primaryErr: unknown) {
+        const isTransient =
+          (isRateLimitError(primaryErr) || isServiceUnavailableError(primaryErr)) &&
+          !controller.signal.aborted;
+        if (isTransient) {
+          await waitBeforeRetry(600, controller.signal);
+          response = await runModel(GEMINI_MODEL);
+        } else {
+          throw primaryErr;
+        }
+      }
+
+      const message = (response.text ?? '').trim();
+      if (!message) {
+        return res.status(502).json({ error: errText.emptyModel });
+      }
+      return res.json({ message });
+    } catch (err: unknown) {
+      const isAbort = err instanceof Error && err.name === 'AbortError';
+      const { status: errStatus, message: rawMessage } = extractApiErrorInfo(err);
+      console.error('[/api/counter-offer] Error:', err);
+      if (isAbort) {
+        return res
+          .status(504)
+          .json({ error: appendApiErrorDetail(errText.chatTimeout, rawMessage, lang) });
+      }
+      if (errStatus === 400 || /API_KEY_INVALID|INVALID_ARGUMENT/i.test(rawMessage)) {
+        return res
+          .status(400)
+          .json({ error: appendApiErrorDetail(errText.invalidKey, rawMessage, lang) });
+      }
+      if (errStatus === 403 || /PERMISSION_DENIED/i.test(rawMessage)) {
+        return res
+          .status(403)
+          .json({ error: appendApiErrorDetail(errText.forbidden, rawMessage, lang) });
+      }
+      if (
+        errStatus === 404 ||
+        /NOT_FOUND|is not found|not supported for generateContent/i.test(rawMessage)
+      ) {
+        return res
+          .status(404)
+          .json({ error: appendApiErrorDetail(errText.modelNotFound, rawMessage, lang) });
+      }
+      if (isRateLimitError(err)) {
+        return res
+          .status(429)
+          .json({ error: appendApiErrorDetail(errText.quota, rawMessage, lang) });
+      }
+      if (isServiceUnavailableError(err)) {
+        return res
+          .status(503)
+          .json({ error: appendApiErrorDetail(errText.unavailable, rawMessage, lang) });
+      }
+      return res
+        .status(500)
+        .json({ error: appendApiErrorDetail(errText.chatGeneric, rawMessage, lang) });
+    } finally {
+      clearTimeout(timeoutId);
+    }
+  });
+
+  const splitCheckSchema = {
+    type: Type.OBJECT,
+    properties: {
+      overallStatus: {
+        type: Type.STRING,
+        description: "Must be one of: 'aligned', 'warning', or 'conflict'.",
+      },
+      summary: {
+        type: Type.STRING,
+        description: 'Concise overall verdict comparing the Split Sheet against the contract.',
+      },
+      findings: {
+        type: Type.ARRAY,
+        items: {
+          type: Type.OBJECT,
+          properties: {
+            status: {
+              type: Type.STRING,
+              description: "Must be one of: 'aligned', 'warning', or 'conflict'.",
+            },
+            title: { type: Type.STRING },
+            contractClause: { type: Type.STRING },
+            splitComparison: { type: Type.STRING },
+            recommendation: { type: Type.STRING },
+          },
+          required: ['status', 'title', 'contractClause', 'splitComparison', 'recommendation'],
+        },
+      },
+    },
+    required: ['overallStatus', 'summary', 'findings'],
+  };
+
+  app.post('/api/check-split-contract', async (req, res) => {
+    const controller = new AbortController();
+    const timeoutId = setTimeout(() => controller.abort(), 35_000);
+    const lang = normalizeLanguage(req.body?.language);
+    const errText = API_ERROR_TEXT[lang];
+
+    try {
+      const { splitSheet, totalPublishing, totalMaster, contractText, fileBase64, mimeType, analysis } =
+        req.body ?? {};
+
+      const hasText = typeof contractText === 'string' && contractText.trim().length > 0;
+      const hasFile = typeof fileBase64 === 'string' && fileBase64.trim().length > 0;
+      const hasAnalysis = Boolean(analysis && typeof analysis === 'object');
+
+      if (!hasText && !hasFile && !hasAnalysis) {
+        return res.status(400).json({ error: errText.splitCheckMissing });
+      }
+
+      const ai = getGeminiClient();
+      if (!ai) {
+        return res.status(500).json({ error: errText.missingApiKey });
+      }
+
+      const guidance = LANGUAGE_OUTPUT_GUIDANCE[lang];
+      const parts: Array<{ text: string } | { inlineData: { mimeType: string; data: string } }> = [];
+
+      if (hasFile && !hasText) {
+        parts.push({
+          inlineData: {
+            mimeType: typeof mimeType === 'string' && mimeType ? mimeType : 'application/pdf',
+            data: fileBase64,
+          },
+        });
+      }
+
+      const splitSummaryText = JSON.stringify(
+        {
+          songTitle: splitSheet?.songTitle || '',
+          artistProject: splitSheet?.artistProject || '',
+          totalPublishing,
+          totalMaster,
+          collaborators: Array.isArray(splitSheet?.collaborators)
+            ? splitSheet.collaborators.map((c: any) => ({
+                name: c?.name || '',
+                role: c?.role || '',
+                publishingShare: c?.publishingShare ?? 0,
+                masterShare: c?.masterShare ?? 0,
+              }))
+            : [],
+          notes: splitSheet?.notes || '',
+        },
+        null,
+        2
+      );
+
+      const promptLines = [
+        `Compare the user's Music Split Sheet percentages (Publishing % and Master %) and collaborator roles against the contract terms below. Output valid JSON strictly in ${guidance.name}.`,
+        `Split Sheet Data:\n${splitSummaryText}`,
+        hasText ? `Contract Text:\n---\n${contractText.trim()}\n---` : '',
+        hasAnalysis ? `Scanned Contract Analysis Summary:\n${JSON.stringify(analysis)}` : '',
+        'Check: (1) Whether Publishing % and Master % totals equal 100%, (2) Whether contract buyout / Work-for-Hire / In Perpetuity / label Master ownership conflicts with collaborator Master % or Publishing % shares, (3) Any producer/vocalist/writer royalty caps or deductions that contradict the Split Sheet, and provide concrete actionable recommendations.',
+      ].filter(Boolean);
+
+      parts.push({ text: promptLines.join('\n\n') });
+
+      const GEMINI_MODEL = 'gemini-3.5-flash-lite';
+
+      const runModel = async (modelName: string) =>
+        ai.models.generateContent({
+          model: modelName,
+          contents: { parts },
+          config: {
+            systemInstruction:
+              "You are 'The Deal Guardian'. Compare Music Split Sheets against recording/publishing/brand contracts to catch ownership and royalty conflicts.",
+            responseMimeType: 'application/json',
+            responseSchema: splitCheckSchema,
+            abortSignal: controller.signal,
+          },
+        });
+
+      let response;
+      try {
+        response = await runModel(GEMINI_MODEL);
+      } catch (primaryErr: unknown) {
+        const isTransient =
+          (isRateLimitError(primaryErr) || isServiceUnavailableError(primaryErr)) &&
+          !controller.signal.aborted;
+        if (isTransient) {
+          await waitBeforeRetry(600, controller.signal);
+          response = await runModel(GEMINI_MODEL);
+        } else {
+          throw primaryErr;
+        }
+      }
+
+      const rawText = (response.text ?? '')
+        .trim()
+        .replace(/^```json\s*/i, '')
+        .replace(/^```\s*/i, '')
+        .replace(/```$/i, '')
+        .trim();
+
+      if (!rawText) {
+        return res.status(502).json({ error: errText.emptyModel });
+      }
+
+      let parsed: any;
+      try {
+        parsed = JSON.parse(rawText);
+      } catch {
+        return res.status(502).json({ error: errText.badJson });
+      }
+
+      const safeStatus = (val: unknown): 'aligned' | 'warning' | 'conflict' =>
+        val === 'aligned' || val === 'conflict' ? val : 'warning';
+
+      return res.json({
+        overallStatus: safeStatus(parsed?.overallStatus),
+        summary: typeof parsed?.summary === 'string' ? parsed.summary.trim() : '',
+        findings: Array.isArray(parsed?.findings)
+          ? parsed.findings.map((f: any) => ({
+              status: safeStatus(f?.status),
+              title: typeof f?.title === 'string' ? f.title.trim() : '-',
+              contractClause: typeof f?.contractClause === 'string' ? f.contractClause.trim() : '-',
+              splitComparison:
+                typeof f?.splitComparison === 'string' ? f.splitComparison.trim() : '-',
+              recommendation:
+                typeof f?.recommendation === 'string' ? f.recommendation.trim() : '-',
+            }))
+          : [],
+      });
+    } catch (err: unknown) {
+      const isAbort = err instanceof Error && err.name === 'AbortError';
+      const { status: errStatus, message: rawMessage } = extractApiErrorInfo(err);
+      console.error('[/api/check-split-contract] Error:', err);
+      if (isAbort) {
+        return res
+          .status(504)
+          .json({ error: appendApiErrorDetail(errText.timeoutAnalyze, rawMessage, lang) });
+      }
+      if (errStatus === 400 || /API_KEY_INVALID|INVALID_ARGUMENT/i.test(rawMessage)) {
+        return res
+          .status(400)
+          .json({ error: appendApiErrorDetail(errText.invalidKey, rawMessage, lang) });
+      }
+      if (errStatus === 403 || /PERMISSION_DENIED/i.test(rawMessage)) {
+        return res
+          .status(403)
+          .json({ error: appendApiErrorDetail(errText.forbidden, rawMessage, lang) });
+      }
+      if (
+        errStatus === 404 ||
+        /NOT_FOUND|is not found|not supported for generateContent/i.test(rawMessage)
+      ) {
+        return res
+          .status(404)
+          .json({ error: appendApiErrorDetail(errText.modelNotFound, rawMessage, lang) });
+      }
+      if (isRateLimitError(err)) {
+        return res
+          .status(429)
+          .json({ error: appendApiErrorDetail(errText.quota, rawMessage, lang) });
+      }
+      if (isServiceUnavailableError(err)) {
+        return res
+          .status(503)
+          .json({ error: appendApiErrorDetail(errText.unavailable, rawMessage, lang) });
+      }
+      return res
+        .status(500)
+        .json({ error: appendApiErrorDetail(errText.genericAnalyze, rawMessage, lang) });
     } finally {
       clearTimeout(timeoutId);
     }

@@ -503,9 +503,9 @@ export const ContractScanner: React.FC<ContractScannerProps> = ({
                 role="alert"
               >
                 <AlertCircle className="mt-0.5 h-5 w-5 shrink-0 text-red-400" aria-hidden="true" />
-                <div className="space-y-0.5">
+                <div className="min-w-0 space-y-0.5">
                   <p className="font-medium text-red-300">{s.errorTitle}</p>
-                  <p className="text-xs leading-relaxed text-red-200/90">{errorMessage}</p>
+                  <p className="break-words text-xs leading-relaxed text-red-200/90">{errorMessage}</p>
                 </div>
               </motion.div>
             )}

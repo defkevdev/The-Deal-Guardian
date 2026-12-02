@@ -130,7 +130,100 @@ export const HomePage: React.FC<HomePageProps> = ({
           </div>
         </div>
 
-        <div className="hidden lg:block lg:col-span-5" aria-hidden="true" />
+        <div className="lg:col-span-5">
+          <div className="rounded-xl border border-zinc-800 bg-[#111114] divide-y divide-zinc-800/80">
+            {/* Compact Header + 2 Core Tools */}
+            <div className="p-5 space-y-3">
+              <div className="flex items-center justify-between gap-2">
+                <span className="font-mono text-[11px] font-medium text-[#D4AF37]">
+                  {h.overviewCard.eyebrow}
+                </span>
+                <span className="font-mono text-[11px] text-zinc-500">
+                  {h.overviewCard.toolsTitle}
+                </span>
+              </div>
+
+              <div className="divide-y divide-zinc-800/70 rounded-lg border border-zinc-800/90 bg-[#0B0B0E]">
+                <button
+                  type="button"
+                  onClick={onGoToScanner}
+                  className="group flex w-full items-center justify-between gap-3 px-3.5 py-3 text-left transition-colors hover:bg-zinc-900/70 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#D4AF37]"
+                >
+                  <div className="flex min-w-0 items-start gap-2.5">
+                    <ScanSearch
+                      className="mt-0.5 h-4 w-4 shrink-0 text-[#D4AF37]"
+                      aria-hidden="true"
+                    />
+                    <div className="min-w-0 space-y-0.5">
+                      <p className="text-xs font-semibold text-white group-hover:text-[#D4AF37] transition-colors">
+                        {h.overviewCard.tool1Label}
+                      </p>
+                      <p className="text-[11px] leading-relaxed text-zinc-400">
+                        {h.overviewCard.tool1Summary}
+                      </p>
+                    </div>
+                  </div>
+                  <ArrowRight
+                    className="h-3.5 w-3.5 shrink-0 text-zinc-500 transition-transform duration-150 group-hover:translate-x-0.5 group-hover:text-[#D4AF37]"
+                    aria-hidden="true"
+                  />
+                </button>
+
+                <button
+                  type="button"
+                  onClick={onGoToSplitSheet}
+                  className="group flex w-full items-center justify-between gap-3 px-3.5 py-3 text-left transition-colors hover:bg-zinc-900/70 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#D4AF37]"
+                >
+                  <div className="flex min-w-0 items-start gap-2.5">
+                    <FileSpreadsheet
+                      className="mt-0.5 h-4 w-4 shrink-0 text-[#D4AF37]"
+                      aria-hidden="true"
+                    />
+                    <div className="min-w-0 space-y-0.5">
+                      <p className="text-xs font-semibold text-white group-hover:text-[#D4AF37] transition-colors">
+                        {h.overviewCard.tool2Label}
+                      </p>
+                      <p className="text-[11px] leading-relaxed text-zinc-400">
+                        {h.overviewCard.tool2Summary}
+                      </p>
+                    </div>
+                  </div>
+                  <ArrowRight
+                    className="h-3.5 w-3.5 shrink-0 text-zinc-500 transition-transform duration-150 group-hover:translate-x-0.5 group-hover:text-[#D4AF37]"
+                    aria-hidden="true"
+                  />
+                </button>
+              </div>
+            </div>
+
+            {/* Compact 4 Core Pillars Highlight */}
+            <div className="p-5 space-y-3">
+              <p className="font-mono text-[11px] font-medium text-zinc-400">
+                {h.overviewCard.pillarsTitle}
+              </p>
+              <div className="grid grid-cols-1 gap-x-4 gap-y-3 sm:grid-cols-2">
+                {h.overviewCard.pillars.map((pillar) => (
+                  <div
+                    key={pillar.code}
+                    className="border-l border-zinc-800 pl-3 space-y-0.5"
+                  >
+                    <div className="flex items-baseline gap-1.5">
+                      <span className="font-mono text-[11px] font-bold text-[#D4AF37] tabular-nums">
+                        {pillar.code}
+                      </span>
+                      <p className="text-xs font-semibold text-zinc-100">
+                        {pillar.title}
+                      </p>
+                    </div>
+                    <p className="text-[11px] leading-snug text-zinc-400">
+                      {pillar.summary}
+                    </p>
+                  </div>
+                ))}
+              </div>
+            </div>
+          </div>
+        </div>
       </section>
 
       {/* SECTION 2: Why We Built This */}

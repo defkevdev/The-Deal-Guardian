@@ -7,7 +7,7 @@ import {
   useScroll,
   useSpring,
 } from 'motion/react';
-import { BookOpen, Instagram, ExternalLink, Copy, Check, X, BarChart3, Globe } from 'lucide-react';
+import { BookOpen, Instagram, ExternalLink, Copy, Check, X, BarChart3, Globe, Scale } from 'lucide-react';
 import { WelcomeScreen } from './components/WelcomeScreen';
 import { HomePage, GuideSection } from './components/HomePage';
 import { ContractScanner } from './components/ContractScanner';
@@ -57,6 +57,7 @@ function AppContent() {
   const [analysis, setAnalysis] = useState<ContractAnalysis | null>(null);
   const [guideSection, setGuideSection] = useState<GuideSection>('scanner');
   const [isContactOpen, setIsContactOpen] = useState(false);
+  const [isTosOpen, setIsTosOpen] = useState(false);
   const [copiedContactEmail, setCopiedContactEmail] = useState(false);
 
   const shouldReduceMotion = useReducedMotion();
@@ -80,13 +81,16 @@ function AppContent() {
   }, []);
 
   useEffect(() => {
-    if (!isContactOpen) return;
+    if (!isContactOpen && !isTosOpen) return;
     const onKeyDown = (e: KeyboardEvent) => {
-      if (e.key === 'Escape') setIsContactOpen(false);
+      if (e.key === 'Escape') {
+        setIsContactOpen(false);
+        setIsTosOpen(false);
+      }
     };
     window.addEventListener('keydown', onKeyDown);
     return () => window.removeEventListener('keydown', onKeyDown);
-  }, [isContactOpen]);
+  }, [isContactOpen, isTosOpen]);
 
   const INSTAGRAM_URL = 'https://www.instagram.com/gothboikev/';
 
@@ -198,7 +202,8 @@ function AppContent() {
       if (err instanceof Error && err.name === 'AbortError') {
         setErrorMessage(t.apiErrors.timeout);
       } else {
-        setErrorMessage(t.apiErrors.networkError);
+        const detail = err instanceof Error && err.message ? ` (${err.message})` : '';
+        setErrorMessage(`${t.apiErrors.networkError}${detail}`);
       }
     } finally {
       window.clearTimeout(timeoutId);
@@ -451,7 +456,14 @@ function AppContent() {
                   />
                 )
               ) : activeTab === 'split-sheet' ? (
-                <SplitSheetGenerator onOpenGuide={() => goToGuideSection('split-sheet')} />
+                <SplitSheetGenerator
+                  onOpenGuide={() => goToGuideSection('split-sheet')}
+                  contractText={contractText}
+                  onContractTextChange={setContractText}
+                  uploadedFile={uploadedFile}
+                  analysis={analysis}
+                  onGoToScanner={() => goToTab('scanner')}
+                />
               ) : (
                 <ErrorBoundary>
                   <AnalyticsDashboard />
@@ -461,11 +473,35 @@ function AppContent() {
           </AnimatePresence>
         </main>
 
+        {/* Dedicated Bottom Utility Dock (Prevents Floating Buttons From Overlapping Content or CTAs) */}
+        <div className="no-print sticky bottom-0 z-30 border-t border-zinc-800/80 bg-[#09090B]/95 backdrop-blur-md">
+          <div className="mx-auto flex max-w-[1320px] items-center justify-between gap-2 px-3 py-2.5 sm:px-8">
+            <SupportDonationWidget docked />
+            <HelpChatbot
+              docked
+              currentTab={activeTab}
+              onNavigateTab={goToTab}
+            />
+          </div>
+        </div>
+
         {/* Quiet Studio Footer */}
         <footer className="no-print border-t border-zinc-800/70 bg-[#09090B]">
-          <div className="mx-auto flex max-w-[1320px] flex-col gap-2 px-4 py-6 text-xs text-zinc-500 sm:flex-row sm:items-center sm:justify-between sm:px-8">
-            <p>{t.footer.left}</p>
-            <p>{t.footer.right}</p>
+          <div className="mx-auto max-w-[1320px] space-y-2.5 px-4 py-6 text-xs text-zinc-500 sm:px-8">
+            <div className="flex flex-col gap-2 sm:flex-row sm:items-center sm:justify-between">
+              <p>{t.footer.left}</p>
+              <p>{t.footer.right}</p>
+            </div>
+            <div className="flex justify-center pt-1">
+              <button
+                type="button"
+                onClick={() => setIsTosOpen(true)}
+                className="inline-flex items-center gap-1.5 rounded px-2 py-1 text-[11px] font-medium text-zinc-500 underline underline-offset-4 transition-colors hover:text-[#D4AF37] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#D4AF37]"
+              >
+                <Scale className="h-3 w-3 shrink-0" aria-hidden="true" />
+                <span>{t.footer.termsBtn}</span>
+              </button>
+            </div>
           </div>
         </footer>
 
@@ -577,14 +613,83 @@ function AppContent() {
           )}
         </AnimatePresence>
 
-        {/* Floating Support / Donation Trigger (Bottom-Left) */}
-        <SupportDonationWidget />
+        {/* Terms of Service & Legal Disclaimer Dialog */}
+        <AnimatePresence>
+          {isTosOpen && (
+            <motion.div
+              key="tos-modal-backdrop"
+              initial={{ opacity: 0 }}
+              animate={{ opacity: 1 }}
+              exit={{ opacity: 0 }}
+              transition={{ duration: 0.15, ease: [0.16, 1, 0.3, 1] }}
+              className="no-print fixed inset-0 z-50 flex items-center justify-center bg-black/80 p-4 backdrop-blur-sm"
+              role="dialog"
+              aria-modal="true"
+              aria-labelledby="tos-modal-title"
+              onClick={(e) => {
+                if (e.target === e.currentTarget) setIsTosOpen(false);
+              }}
+            >
+              <motion.div
+                key="tos-modal-panel"
+                initial={shouldReduceMotion ? { opacity: 0 } : { opacity: 0, scale: 0.96, y: 10 }}
+                animate={{ opacity: 1, scale: 1, y: 0 }}
+                exit={shouldReduceMotion ? { opacity: 0 } : { opacity: 0, scale: 0.97, y: 6 }}
+                transition={{ duration: 0.18, ease: [0.16, 1, 0.3, 1] }}
+                className="flex max-h-[85vh] w-full max-w-lg flex-col overflow-hidden rounded-xl border border-zinc-800 bg-[#111114] shadow-2xl"
+              >
+                <div className="flex items-start justify-between gap-4 border-b border-zinc-800 p-5 sm:p-6">
+                  <div className="space-y-1">
+                    <span className="font-mono text-[11px] font-medium text-[#D4AF37]">
+                      {t.tosModal.eyebrow}
+                    </span>
+                    <h2
+                      id="tos-modal-title"
+                      className="font-display text-lg font-bold text-white sm:text-xl"
+                    >
+                      {t.tosModal.title}
+                    </h2>
+                    <p className="text-xs leading-relaxed text-zinc-400">
+                      {t.tosModal.subtitle}
+                    </p>
+                  </div>
+                  <button
+                    type="button"
+                    onClick={() => setIsTosOpen(false)}
+                    className="inline-flex h-9 w-9 shrink-0 items-center justify-center rounded-lg border border-zinc-700 bg-zinc-900 text-zinc-300 transition-colors hover:border-zinc-500 hover:text-white focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#D4AF37]"
+                    aria-label={t.tosModal.closeAria}
+                  >
+                    <X className="h-4 w-4" />
+                  </button>
+                </div>
 
-        {/* Floating In-App Help Assistant (Bottom-Right) */}
-        <HelpChatbot
-          currentTab={activeTab}
-          onNavigateTab={goToTab}
-        />
+                <div className="flex-1 overflow-y-auto divide-y divide-zinc-800/80 px-5 py-2 sm:px-6">
+                  {t.tosModal.sections.map((section, idx) => (
+                    <div key={idx} className="py-4 space-y-1.5">
+                      <h3 className="text-xs font-semibold text-zinc-100 sm:text-sm">
+                        {section.heading}
+                      </h3>
+                      <p className="text-xs leading-relaxed text-zinc-400">
+                        {section.body}
+                      </p>
+                    </div>
+                  ))}
+                </div>
+
+                <div className="border-t border-zinc-800 bg-[#0D0D10] px-5 py-4 sm:px-6 flex justify-end">
+                  <button
+                    type="button"
+                    onClick={() => setIsTosOpen(false)}
+                    className="studio-cta rounded-lg bg-[#D4AF37] px-5 py-2.5 text-xs font-bold text-zinc-950 hover:bg-[#E5C158] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#D4AF37] whitespace-nowrap"
+                  >
+                    {t.tosModal.acknowledgeBtn}
+                  </button>
+                </div>
+              </motion.div>
+            </motion.div>
+          )}
+        </AnimatePresence>
+
       </div>
     </MotionConfig>
   );

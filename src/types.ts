@@ -41,6 +41,8 @@ export interface ContractAnalysis {
   };
 }
 
+export type CounterOfferTone = 'compromise' | 'protective' | 'master_publishing';
+
 export interface Collaborator {
   id: string;
   name: string;
@@ -57,4 +59,21 @@ export interface SplitSheetData {
   isrc: string;
   notes: string;
   collaborators: Collaborator[];
+}
+
+export type SplitCheckStatus = 'aligned' | 'warning' | 'conflict';
+
+export interface SplitContractFinding {
+  status: SplitCheckStatus;
+  title: string;
+  contractClause: string;
+  splitComparison: string;
+  recommendation: string;
+}
+
+export interface SplitContractCheckResult {
+  overallStatus: SplitCheckStatus;
+  summary: string;
+  findings: SplitContractFinding[];
+  sourceLabel: string;
 }

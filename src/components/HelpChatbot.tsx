@@ -1,4 +1,5 @@
 import React, { useEffect, useRef, useState } from 'react';
+import { createPortal } from 'react-dom';
 import { AnimatePresence, motion, useReducedMotion } from 'motion/react';
 import {
   MessageCircle,
@@ -22,6 +23,7 @@ interface ChatMessage {
 interface HelpChatbotProps {
   currentTab: ChatNavTab;
   onNavigateTab: (tab: ChatNavTab) => void;
+  docked?: boolean;
 }
 
 function renderMessageText(text: string): React.ReactNode {
@@ -41,6 +43,7 @@ function renderMessageText(text: string): React.ReactNode {
 export const HelpChatbot: React.FC<HelpChatbotProps> = ({
   currentTab,
   onNavigateTab,
+  docked = false,
 }) => {
   const { locale, t } = useLanguage();
   const c = t.chatbot;
@@ -172,24 +175,26 @@ export const HelpChatbot: React.FC<HelpChatbotProps> = ({
 
   const hasUserAsked = messages.some((m) => m.role === 'user');
 
-  return (
-    <div className="no-print fixed bottom-5 right-5 z-50 flex flex-col items-end gap-3">
-      {/* Chat Drawer */}
-      <AnimatePresence>
-        {isOpen && (
-          <motion.section
-            key="help-chat-panel"
-            aria-label={c.panelAria}
-            initial={
-              shouldReduceMotion ? { opacity: 0 } : { opacity: 0, y: 12, scale: 0.96 }
-            }
-            animate={{ opacity: 1, y: 0, scale: 1 }}
-            exit={
-              shouldReduceMotion ? { opacity: 0 } : { opacity: 0, y: 8, scale: 0.97 }
-            }
-            transition={{ duration: 0.18, ease: [0.16, 1, 0.3, 1] }}
-            className="flex h-[min(540px,78vh)] w-[min(390px,calc(100vw-2.5rem))] flex-col overflow-hidden rounded-xl border border-zinc-800 bg-[#111114] shadow-2xl"
-          >
+  const chatDrawer = (
+    <AnimatePresence>
+      {isOpen && (
+        <motion.section
+          key="help-chat-panel"
+          aria-label={c.panelAria}
+          initial={
+            shouldReduceMotion ? { opacity: 0 } : { opacity: 0, y: 12, scale: 0.96 }
+          }
+          animate={{ opacity: 1, y: 0, scale: 1 }}
+          exit={
+            shouldReduceMotion ? { opacity: 0 } : { opacity: 0, y: 8, scale: 0.97 }
+          }
+          transition={{ duration: 0.18, ease: [0.16, 1, 0.3, 1] }}
+          className={`${
+            docked
+              ? 'no-print fixed bottom-16 right-4 z-50 sm:right-8 '
+              : ''
+          }flex h-[min(540px,76vh)] w-[min(390px,calc(100vw-2rem))] flex-col overflow-hidden rounded-xl border border-zinc-800 bg-[#111114] shadow-2xl`}
+        >
             {/* Header */}
             <div className="flex items-center justify-between gap-3 border-b border-zinc-800 bg-[#0E0E11] px-4 py-3.5">
               <div className="min-w-0">
@@ -341,17 +346,33 @@ export const HelpChatbot: React.FC<HelpChatbotProps> = ({
                 </button>
               </div>
             </form>
-          </motion.section>
-        )}
-      </AnimatePresence>
+        </motion.section>
+      )}
+    </AnimatePresence>
+  );
 
-      {/* Compact Floating Toggle Button */}
+  return (
+    <div
+      className={
+        docked
+          ? 'no-print flex items-center'
+          : 'no-print fixed bottom-5 right-5 z-50 flex flex-col items-end gap-3'
+      }
+    >
+      {/* Chat Drawer */}
+      {docked && typeof document !== 'undefined'
+        ? createPortal(chatDrawer, document.body)
+        : chatDrawer}
+
+      {/* Compact Toggle Button */}
       <button
         type="button"
         onClick={() => setIsOpen((prev) => !prev)}
         aria-expanded={isOpen}
         aria-label={isOpen ? c.closeToggleAria : c.openAria}
-        className="studio-cta inline-flex h-11 items-center gap-2 rounded-lg border border-[#D4AF37]/60 bg-[#15130D] px-4 text-xs font-semibold text-[#D4AF37] shadow-lg hover:border-[#D4AF37] hover:bg-[#1E1A10] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#D4AF37] whitespace-nowrap shrink-0"
+        className={`studio-cta inline-flex items-center gap-2 rounded-lg border border-[#D4AF37]/60 bg-[#15130D] px-3.5 text-xs font-semibold text-[#D4AF37] hover:border-[#D4AF37] hover:bg-[#1E1A10] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#D4AF37] whitespace-nowrap shrink-0 ${
+          docked ? 'h-10' : 'h-11 px-4 shadow-lg'
+        }`}
       >
         {isOpen ? (
           <>
