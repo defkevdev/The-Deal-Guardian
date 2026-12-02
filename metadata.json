@@ -1,0 +1,8 @@
+{
+  "name": "The Deal Guardian",
+  "description": "ตัววิเคราะห์สัญญาและตัวสร้างใบแบ่งส่วนแบ่งผลงานที่สร้างขึ้นเพื่อศิลปินและครีเอเตอร์อิสระ\n\nAI contract analyzer and split sheet generator built for independent artists and creators.\n\n\n",
+  "requestFramePermissions": [],
+  "majorCapabilities": [
+    "MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"
+  ]
+}

@@ -1,0 +1,169 @@
+{
+  "entities": {
+    "AnalyticsEvent": {
+      "title": "AnalyticsEvent",
+      "description": "Immutable usage telemetry event recorded when visitors view pages, scan contracts, or use the split sheet generator.",
+      "type": "object",
+      "properties": {
+        "eventType": {
+          "type": "string",
+          "enum": [
+            "page_view",
+            "contract_scan",
+            "split_sheet_copy",
+            "split_sheet_print",
+            "email_copy"
+          ],
+          "description": "Categorized action performed by a visitor."
+        },
+        "page": {
+          "type": "string",
+          "enum": ["home", "scanner", "split-sheet", "dashboard"],
+          "description": "Active application page where the event occurred."
+        },
+        "sessionId": {
+          "type": "string",
+          "minLength": 8,
+          "maxLength": 64,
+          "pattern": "^[a-zA-Z0-9_\\-]+$",
+          "description": "Anonymous browser session identifier (no PII)."
+        },
+        "dateKey": {
+          "type": "string",
+          "minLength": 10,
+          "maxLength": 10,
+          "pattern": "^20[0-9]{2}-[0-9]{2}-[0-9]{2}$",
+          "description": "UTC/local calendar date in YYYY-MM-DD format."
+        },
+        "detail": {
+          "type": "string",
+          "maxLength": 120,
+          "description": "Optional non-PII summary label such as file type or score bucket."
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp of the event."
+        }
+      },
+      "required": ["eventType", "page", "sessionId", "dateKey", "createdAt"]
+    },
+    "AnalyticsSettings": {
+      "title": "AnalyticsSettings",
+      "description": "Publicly readable non-PII Google Analytics 4 configuration managed by the founder/admin.",
+      "type": "object",
+      "properties": {
+        "gaMeasurementId": {
+          "type": "string",
+          "maxLength": 32,
+          "pattern": "^(|G-[A-Z0-9]{6,20})$",
+          "description": "Google Analytics 4 Measurement ID (e.g. G-XXXXXXXXXX) or empty string."
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp of last update."
+        }
+      },
+      "required": ["gaMeasurementId", "updatedAt"]
+    },
+    "AdminUser": {
+      "title": "AdminUser",
+      "description": "Optional extra admin user allowlist entry managed by the bootstrapped founder.",
+      "type": "object",
+      "properties": {
+        "role": {
+          "type": "string",
+          "enum": ["admin"],
+          "description": "Admin role marker."
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp."
+        }
+      },
+      "required": ["role", "createdAt"]
+    },
+    "Donation": {
+      "title": "Donation",
+      "description": "Support/donation submission with donor name, THB amount, and compressed transaction slip image readable only by the founder/admin.",
+      "type": "object",
+      "properties": {
+        "donorName": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 80,
+          "description": "Display name entered by the supporter."
+        },
+        "amount": {
+          "type": "number",
+          "description": "Donation amount in THB (> 0 and <= 10,000,000)."
+        },
+        "slipDataUrl": {
+          "type": "string",
+          "minLength": 50,
+          "maxLength": 350000,
+          "pattern": "^data:image/(jpeg|png|webp);base64,[A-Za-z0-9+/=]+$",
+          "description": "Client-compressed transaction slip image data URL."
+        },
+        "status": {
+          "type": "string",
+          "enum": ["pending", "verified"],
+          "description": "Verification status managed exclusively by the founder/admin."
+        },
+        "dateKey": {
+          "type": "string",
+          "minLength": 10,
+          "maxLength": 10,
+          "pattern": "^20[0-9]{2}-[0-9]{2}-[0-9]{2}$",
+          "description": "Local calendar date in YYYY-MM-DD format."
+        },
+        "sessionId": {
+          "type": "string",
+          "minLength": 8,
+          "maxLength": 64,
+          "pattern": "^[a-zA-Z0-9_\\-]+$",
+          "description": "Anonymous browser session identifier."
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp when the slip was submitted."
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp when admin updated verification status."
+        }
+      },
+      "required": [
+        "donorName",
+        "amount",
+        "slipDataUrl",
+        "status",
+        "dateKey",
+        "sessionId",
+        "createdAt"
+      ]
+    }
+  },
+  "firestore": {
+    "/analytics_events/{eventId}": {
+      "schema": { "$ref": "#/entities/AnalyticsEvent" },
+      "description": "Append-only anonymous usage events for the founder analytics dashboard."
+    },
+    "/settings/{settingId}": {
+      "schema": { "$ref": "#/entities/AnalyticsSettings" },
+      "description": "Application analytics settings (specifically /settings/analytics)."
+    },
+    "/admins/{userId}": {
+      "schema": { "$ref": "#/entities/AdminUser" },
+      "description": "Admin role documents for dashboard access."
+    },
+    "/donations/{donationId}": {
+      "schema": { "$ref": "#/entities/Donation" },
+      "description": "Supporter donation slips and amounts submitted publicly and visible exclusively to the founder/admin."
+    }
+  }
+}

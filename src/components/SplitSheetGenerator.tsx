@@ -1,0 +1,844 @@
+import React, { useEffect, useState } from 'react';
+import { AnimatePresence, motion } from 'motion/react';
+import {
+  Plus,
+  Trash2,
+  Copy,
+  Check,
+  Printer,
+  Divide,
+  AlertTriangle,
+  CheckCircle2,
+  BookOpen,
+  Image as ImageIcon,
+  Download,
+  X,
+  Loader2,
+} from 'lucide-react';
+import { Collaborator, SplitSheetData } from '../types';
+import { trackUsageEvent } from '../services/analytics';
+import { useLanguage } from '../i18n/LanguageContext';
+import { TRANSLATIONS } from '../i18n/translations';
+import { LiveSplitProportionBar } from './LuxuryInfographics';
+import { renderSplitSheetPng } from '../utils/splitSheetImage';
+
+interface SplitSheetGeneratorProps {
+  onOpenGuide?: () => void;
+}
+
+const TDG_LOGO_SRC = '/assets/aistudio/______________TDG________________9163fdaa.png';
+
+const DEFAULT_NOTES_SET = new Set([
+  TRANSLATIONS.th.splitSheet.defaultNotes,
+  TRANSLATIONS.en.splitSheet.defaultNotes,
+  TRANSLATIONS.zh.splitSheet.defaultNotes,
+]);
+
+function mapRoleAcrossLocales(currentRole: string, targetPresets: string[]): string {
+  const allPresetLists = [
+    TRANSLATIONS.th.splitSheet.rolePresets,
+    TRANSLATIONS.en.splitSheet.rolePresets,
+    TRANSLATIONS.zh.splitSheet.rolePresets,
+  ];
+  for (const list of allPresetLists) {
+    const idx = list.indexOf(currentRole);
+    if (idx !== -1 && targetPresets[idx]) {
+      return targetPresets[idx];
+    }
+  }
+  return targetPresets[0] || currentRole;
+}
+
+export const SplitSheetGenerator: React.FC<SplitSheetGeneratorProps> = ({
+  onOpenGuide,
+}) => {
+  const { locale, t } = useLanguage();
+  const s = t.splitSheet;
+
+  const [data, setData] = useState<SplitSheetData>(() => ({
+    songTitle: '',
+    artistProject: '',
+    agreementDate: new Date().toISOString().split('T')[0],
+    isrc: '',
+    notes: s.defaultNotes,
+    collaborators: [
+      {
+        id: 'collab-1',
+        name: '',
+        role: s.rolePresets[0],
+        contact: '',
+        publishingShare: 50,
+        masterShare: 50,
+      },
+      {
+        id: 'collab-2',
+        name: '',
+        role: s.rolePresets[3],
+        contact: '',
+        publishingShare: 50,
+        masterShare: 50,
+      },
+    ],
+  }));
+  const [copiedSummary, setCopiedSummary] = useState(false);
+  const [logoLoadFailed, setLogoLoadFailed] = useState(false);
+  const [isGeneratingOverview, setIsGeneratingOverview] = useState(false);
+  const [overviewImage, setOverviewImage] = useState<{
+    dataUrl: string;
+    fileName: string;
+  } | null>(null);
+
+  // Sync default roles & default notes smoothly when user switches language
+  useEffect(() => {
+    setData((prev) => ({
+      ...prev,
+      notes: DEFAULT_NOTES_SET.has(prev.notes) ? s.defaultNotes : prev.notes,
+      collaborators: prev.collaborators.map((c) => ({
+        ...c,
+        role: mapRoleAcrossLocales(c.role, s.rolePresets),
+      })),
+    }));
+  }, [locale, s.defaultNotes, s.rolePresets]);
+
+  const totalPublishing = data.collaborators.reduce(
+    (sum, c) => sum + (Number.isFinite(c.publishingShare) ? c.publishingShare : 0),
+    0
+  );
+  const totalMaster = data.collaborators.reduce(
+    (sum, c) => sum + (Number.isFinite(c.masterShare) ? c.masterShare : 0),
+    0
+  );
+
+  const isPublishingValid = Math.abs(totalPublishing - 100) < 0.01;
+  const isMasterValid = Math.abs(totalMaster - 100) < 0.01;
+
+  const addCollaborator = () => {
+    setData((prev) => ({
+      ...prev,
+      collaborators: [
+        ...prev.collaborators,
+        {
+          id: `collab-${Date.now()}`,
+          name: '',
+          role: s.rolePresets[1],
+          contact: '',
+          publishingShare: 0,
+          masterShare: 0,
+        },
+      ],
+    }));
+  };
+
+  const removeCollaborator = (id: string) => {
+    if (data.collaborators.length <= 1) return;
+    setData((prev) => ({
+      ...prev,
+      collaborators: prev.collaborators.filter((c) => c.id !== id),
+    }));
+  };
+
+  const updateCollaborator = (
+    id: string,
+    field: keyof Collaborator,
+    value: string | number
+  ) => {
+    setData((prev) => ({
+      ...prev,
+      collaborators: prev.collaborators.map((c) =>
+        c.id === id ? { ...c, [field]: value } : c
+      ),
+    }));
+  };
+
+  const splitEqually = () => {
+    const count = data.collaborators.length;
+    if (count === 0) return;
+    const base = Math.floor((100 / count) * 100) / 100;
+    const remainder = Number((100 - base * count).toFixed(2));
+
+    setData((prev) => ({
+      ...prev,
+      collaborators: prev.collaborators.map((c, index) => {
+        const share = index === 0 ? Number((base + remainder).toFixed(2)) : base;
+        return {
+          ...c,
+          publishingShare: share,
+          masterShare: share,
+        };
+      }),
+    }));
+  };
+
+  const generateTextSummary = () => {
+    const st = s.summaryText;
+    const title = data.songTitle.trim() || st.fallbackSong;
+    const artist = data.artistProject.trim() || st.fallbackArtist;
+    const lines = [
+      '========================================',
+      st.header,
+      '========================================',
+      `${st.song} ${title}`,
+      `${st.artist} ${artist}`,
+      `${st.date} ${data.agreementDate || '-'}`,
+      data.isrc.trim() ? `${st.isrc} ${data.isrc.trim()}` : '',
+      '',
+      st.colleaguesHeader,
+      ...data.collaborators.map((c, idx) => {
+        const name = c.name.trim() || `${s.docCollabFallbackPrefix}${idx + 1}`;
+        const contact = c.contact.trim() ? ` (${c.contact.trim()})` : '';
+        return `${idx + 1}. ${name}${contact}\n   ${st.role} ${c.role}\n   - ${st.pub} ${c.publishingShare}%\n   - ${st.master} ${c.masterShare}%`;
+      }),
+      '',
+      `${st.totalPub} ${totalPublishing.toFixed(2)}% | ${st.totalMaster} ${totalMaster.toFixed(2)}%`,
+      data.notes.trim() ? `\n${st.notesHeader}\n${data.notes.trim()}` : '',
+      '',
+      st.footerReply,
+      st.footerBrand,
+    ].filter(Boolean);
+
+    return lines.join('\n');
+  };
+
+  const handleCopySummary = async () => {
+    const summaryText = generateTextSummary();
+    try {
+      await navigator.clipboard.writeText(summaryText);
+      setCopiedSummary(true);
+      setTimeout(() => setCopiedSummary(false), 2500);
+    } catch {
+      const textarea = document.createElement('textarea');
+      textarea.value = summaryText;
+      textarea.style.position = 'fixed';
+      textarea.style.opacity = '0';
+      document.body.appendChild(textarea);
+      textarea.select();
+      document.execCommand('copy');
+      document.body.removeChild(textarea);
+      setCopiedSummary(true);
+      setTimeout(() => setCopiedSummary(false), 2500);
+    }
+    void trackUsageEvent(
+      'split_sheet_copy',
+      'split-sheet',
+      `collaborators:${data.collaborators.length}`
+    );
+  };
+
+  const handlePrint = () => {
+    void trackUsageEvent(
+      'split_sheet_print',
+      'split-sheet',
+      `collaborators:${data.collaborators.length}`
+    );
+    window.print();
+  };
+
+  const handleOpenOverview = async () => {
+    if (isGeneratingOverview) return;
+    setIsGeneratingOverview(true);
+    try {
+      const rendered = await renderSplitSheetPng({
+        data,
+        labels: s,
+        totalPublishing,
+        totalMaster,
+        isPublishingValid,
+        isMasterValid,
+      });
+      setOverviewImage(rendered);
+      void trackUsageEvent(
+        'split_sheet_print',
+        'split-sheet',
+        `image_overview:collaborators:${data.collaborators.length}`
+      );
+    } finally {
+      setIsGeneratingOverview(false);
+    }
+  };
+
+  const handleSaveOverviewImage = () => {
+    if (!overviewImage) return;
+    const link = document.createElement('a');
+    link.href = overviewImage.dataUrl;
+    link.download = overviewImage.fileName;
+    document.body.appendChild(link);
+    link.click();
+    document.body.removeChild(link);
+    void trackUsageEvent(
+      'split_sheet_print',
+      'split-sheet',
+      `image_save:collaborators:${data.collaborators.length}`
+    );
+  };
+
+  return (
+    <section className="mx-auto max-w-[1280px] space-y-8">
+      {/* Header */}
+      <div className="no-print flex flex-col gap-4 sm:flex-row sm:items-end sm:justify-between">
+        <div className="space-y-2">
+          <div className="flex flex-wrap items-center gap-2 text-xs text-zinc-400">
+            <span>{s.eyebrow[0]}</span>
+            <span aria-hidden="true">·</span>
+            <span>{s.eyebrow[1]}</span>
+            <span aria-hidden="true">·</span>
+            <span>{s.eyebrow[2]}</span>
+          </div>
+          <h1 className="font-display text-3xl font-bold tracking-tight text-white sm:text-4xl">
+            {s.title}
+          </h1>
+          <p className="max-w-2xl text-sm leading-relaxed text-zinc-400 sm:text-base">
+            {s.subtitle}
+          </p>
+        </div>
+
+        {onOpenGuide && (
+          <button
+            type="button"
+            onClick={onOpenGuide}
+            className="studio-btn-secondary inline-flex items-center gap-2 self-start rounded-lg border border-zinc-700 bg-zinc-900 px-3.5 py-2 text-xs font-medium text-zinc-200 hover:border-[#D4AF37]/60 hover:text-white focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#D4AF37] whitespace-nowrap shrink-0 sm:self-auto"
+          >
+            <BookOpen className="h-3.5 w-3.5 text-[#D4AF37]" aria-hidden="true" />
+            <span>{s.guideBtn}</span>
+          </button>
+        )}
+      </div>
+
+      {/* Main 2-Column Studio Workspace */}
+      <div className="grid grid-cols-1 gap-8 lg:grid-cols-12 lg:items-start">
+        {/* Left Column: Input Form */}
+        <div className="no-print space-y-6 lg:col-span-7">
+          {/* Song Information Panel */}
+          <div className="rounded-xl border border-zinc-800 bg-[#111114] p-6 space-y-5">
+            <h2 className="font-display text-lg font-semibold text-white">
+              {s.sec1Title}
+            </h2>
+
+            <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
+              <div className="space-y-1.5">
+                <label htmlFor="song-title" className="block text-xs font-medium text-zinc-300">
+                  {s.songTitleLabel}
+                </label>
+                <input
+                  id="song-title"
+                  type="text"
+                  value={data.songTitle}
+                  onChange={(e) => setData((p) => ({ ...p, songTitle: e.target.value }))}
+                  placeholder={s.songTitlePlaceholder}
+                  className="w-full rounded-lg border border-zinc-800 bg-[#09090B] px-3.5 py-2.5 text-sm text-zinc-100 placeholder:text-zinc-600 focus:border-[#D4AF37] focus:outline-none focus:ring-1 focus:ring-[#D4AF37]"
+                />
+              </div>
+
+              <div className="space-y-1.5">
+                <label htmlFor="artist-project" className="block text-xs font-medium text-zinc-300">
+                  {s.artistLabel}
+                </label>
+                <input
+                  id="artist-project"
+                  type="text"
+                  value={data.artistProject}
+                  onChange={(e) => setData((p) => ({ ...p, artistProject: e.target.value }))}
+                  placeholder={s.artistPlaceholder}
+                  className="w-full rounded-lg border border-zinc-800 bg-[#09090B] px-3.5 py-2.5 text-sm text-zinc-100 placeholder:text-zinc-600 focus:border-[#D4AF37] focus:outline-none focus:ring-1 focus:ring-[#D4AF37]"
+                />
+              </div>
+
+              <div className="space-y-1.5">
+                <label htmlFor="agreement-date" className="block text-xs font-medium text-zinc-300">
+                  {s.dateLabel}
+                </label>
+                <input
+                  id="agreement-date"
+                  type="date"
+                  value={data.agreementDate}
+                  onChange={(e) => setData((p) => ({ ...p, agreementDate: e.target.value }))}
+                  className="w-full rounded-lg border border-zinc-800 bg-[#09090B] px-3.5 py-2.5 font-mono text-sm text-zinc-100 focus:border-[#D4AF37] focus:outline-none focus:ring-1 focus:ring-[#D4AF37]"
+                />
+              </div>
+
+              <div className="space-y-1.5">
+                <label htmlFor="song-isrc" className="block text-xs font-medium text-zinc-300">
+                  {s.isrcLabel}
+                </label>
+                <input
+                  id="song-isrc"
+                  type="text"
+                  value={data.isrc}
+                  onChange={(e) => setData((p) => ({ ...p, isrc: e.target.value }))}
+                  placeholder={s.isrcPlaceholder}
+                  className="w-full rounded-lg border border-zinc-800 bg-[#09090B] px-3.5 py-2.5 font-mono text-sm text-zinc-100 placeholder:text-zinc-600 focus:border-[#D4AF37] focus:outline-none focus:ring-1 focus:ring-[#D4AF37]"
+                />
+              </div>
+            </div>
+          </div>
+
+          {/* Collaborators & Shares Panel */}
+          <div className="rounded-xl border border-zinc-800 bg-[#111114] p-6 space-y-5">
+            <div className="flex flex-wrap items-center justify-between gap-3">
+              <h2 className="font-display text-lg font-semibold text-white">
+                {s.sec2Title}
+              </h2>
+
+              <div className="flex items-center gap-2">
+                <button
+                  type="button"
+                  onClick={splitEqually}
+                  className="studio-btn-secondary inline-flex items-center gap-1.5 rounded-lg border border-zinc-700 bg-zinc-900 px-3 py-2 text-xs font-medium text-zinc-200 hover:border-[#D4AF37]/60 hover:text-white focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#D4AF37] whitespace-nowrap shrink-0"
+                >
+                  <Divide className="h-3.5 w-3.5 text-[#D4AF37]" aria-hidden="true" />
+                  <span>{s.splitEquallyBtn}</span>
+                </button>
+
+                <button
+                  type="button"
+                  onClick={addCollaborator}
+                  className="studio-cta inline-flex items-center gap-1.5 rounded-lg bg-[#D4AF37] px-3 py-2 text-xs font-bold text-zinc-950 hover:bg-[#E5C158] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#D4AF37] whitespace-nowrap shrink-0"
+                >
+                  <Plus className="h-3.5 w-3.5" aria-hidden="true" />
+                  <span>{s.addCollabBtn}</span>
+                </button>
+              </div>
+            </div>
+
+            {/* Live Percentage Validation Strip */}
+            <div className="flex flex-wrap items-center gap-6 border-y border-zinc-800 py-3 text-xs">
+              <div className="flex items-center gap-2">
+                {isPublishingValid ? (
+                  <CheckCircle2 className="h-4 w-4 text-emerald-400" aria-hidden="true" />
+                ) : (
+                  <AlertTriangle className="h-4 w-4 text-red-400" aria-hidden="true" />
+                )}
+                <span className="text-zinc-400">{s.pubTotalLabel}</span>
+                <span
+                  className={`font-mono font-bold tabular-nums ${
+                    isPublishingValid ? 'text-emerald-400' : 'text-red-400'
+                  }`}
+                >
+                  {totalPublishing.toFixed(1)}%
+                </span>
+                {!isPublishingValid && <span className="text-red-400">{s.mustEqual100}</span>}
+              </div>
+
+              <div className="flex items-center gap-2">
+                {isMasterValid ? (
+                  <CheckCircle2 className="h-4 w-4 text-emerald-400" aria-hidden="true" />
+                ) : (
+                  <AlertTriangle className="h-4 w-4 text-red-400" aria-hidden="true" />
+                )}
+                <span className="text-zinc-400">{s.masterTotalLabel}</span>
+                <span
+                  className={`font-mono font-bold tabular-nums ${
+                    isMasterValid ? 'text-emerald-400' : 'text-red-400'
+                  }`}
+                >
+                  {totalMaster.toFixed(1)}%
+                </span>
+                {!isMasterValid && <span className="text-red-400">{s.mustEqual100}</span>}
+              </div>
+            </div>
+
+            {/* Live Visual Share Distribution Infographic */}
+            <LiveSplitProportionBar
+              collaborators={data.collaborators}
+              totalPublishing={totalPublishing}
+              totalMaster={totalMaster}
+            />
+
+            {/* Collaborator Rows */}
+            <div className="divide-y divide-zinc-800/80">
+              <AnimatePresence initial={false}>
+                {data.collaborators.map((collab, idx) => (
+                  <motion.div
+                    key={collab.id}
+                    layout="position"
+                    initial={{ opacity: 0, y: 8 }}
+                    animate={{ opacity: 1, y: 0 }}
+                    exit={{ opacity: 0, y: -6 }}
+                    transition={{ duration: 0.16, ease: [0.16, 1, 0.3, 1] }}
+                    className="py-5 first:pt-1 last:pb-0 space-y-4"
+                  >
+                    <div className="flex items-center justify-between">
+                      <span className="font-mono text-xs font-medium text-[#D4AF37] tabular-nums">
+                        {s.collabPrefix}
+                        {idx + 1}
+                      </span>
+                      {data.collaborators.length > 1 && (
+                        <button
+                          type="button"
+                          onClick={() => removeCollaborator(collab.id)}
+                          className="inline-flex items-center gap-1 rounded px-2 py-1 text-xs text-zinc-400 hover:bg-red-950/50 hover:text-red-300 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-red-500"
+                          aria-label={`${s.removeCollabAriaPrefix}${idx + 1}`}
+                        >
+                          <Trash2 className="h-3.5 w-3.5" aria-hidden="true" />
+                          <span>{s.removeBtn}</span>
+                        </button>
+                      )}
+                    </div>
+
+                    <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+                      <div className="space-y-1">
+                        <label className="block text-xs text-zinc-400">{s.nameLabel}</label>
+                        <input
+                          type="text"
+                          value={collab.name}
+                          onChange={(e) =>
+                            updateCollaborator(collab.id, 'name', e.target.value)
+                          }
+                          placeholder={s.namePlaceholder}
+                          className="w-full rounded-lg border border-zinc-800 bg-[#09090B] px-3 py-2 text-sm text-zinc-100 placeholder:text-zinc-600 focus:border-[#D4AF37] focus:outline-none focus:ring-1 focus:ring-[#D4AF37]"
+                        />
+                      </div>
+
+                      <div className="space-y-1">
+                        <label className="block text-xs text-zinc-400">{s.roleLabel}</label>
+                        <select
+                          value={collab.role}
+                          onChange={(e) =>
+                            updateCollaborator(collab.id, 'role', e.target.value)
+                          }
+                          className="w-full rounded-lg border border-zinc-800 bg-[#09090B] px-3 py-2 text-sm text-zinc-100 focus:border-[#D4AF37] focus:outline-none focus:ring-1 focus:ring-[#D4AF37]"
+                        >
+                          {s.rolePresets.map((role) => (
+                            <option key={role} value={role}>
+                              {role}
+                            </option>
+                          ))}
+                        </select>
+                      </div>
+
+                      <div className="space-y-1 sm:col-span-2">
+                        <label className="block text-xs text-zinc-400">{s.contactLabel}</label>
+                        <input
+                          type="text"
+                          value={collab.contact}
+                          onChange={(e) =>
+                            updateCollaborator(collab.id, 'contact', e.target.value)
+                          }
+                          placeholder={s.contactPlaceholder}
+                          className="w-full rounded-lg border border-zinc-800 bg-[#09090B] px-3 py-2 text-sm text-zinc-100 placeholder:text-zinc-600 focus:border-[#D4AF37] focus:outline-none focus:ring-1 focus:ring-[#D4AF37]"
+                        />
+                      </div>
+
+                      <div className="space-y-1">
+                        <label className="block text-xs text-zinc-400">{s.pubSplitLabel}</label>
+                        <input
+                          type="number"
+                          min={0}
+                          max={100}
+                          step={0.5}
+                          value={collab.publishingShare}
+                          onChange={(e) =>
+                            updateCollaborator(
+                              collab.id,
+                              'publishingShare',
+                              Math.max(0, Math.min(100, parseFloat(e.target.value) || 0))
+                            )
+                          }
+                          className="w-full rounded-lg border border-zinc-800 bg-[#09090B] px-3 py-2 font-mono text-sm text-zinc-100 tabular-nums focus:border-[#D4AF37] focus:outline-none focus:ring-1 focus:ring-[#D4AF37]"
+                        />
+                      </div>
+
+                      <div className="space-y-1">
+                        <label className="block text-xs text-zinc-400">{s.masterSplitLabel}</label>
+                        <input
+                          type="number"
+                          min={0}
+                          max={100}
+                          step={0.5}
+                          value={collab.masterShare}
+                          onChange={(e) =>
+                            updateCollaborator(
+                              collab.id,
+                              'masterShare',
+                              Math.max(0, Math.min(100, parseFloat(e.target.value) || 0))
+                            )
+                          }
+                          className="w-full rounded-lg border border-zinc-800 bg-[#09090B] px-3 py-2 font-mono text-sm text-zinc-100 tabular-nums focus:border-[#D4AF37] focus:outline-none focus:ring-1 focus:ring-[#D4AF37]"
+                        />
+                      </div>
+                    </div>
+                  </motion.div>
+                ))}
+              </AnimatePresence>
+            </div>
+
+            {/* Notes */}
+            <div className="space-y-1.5 border-t border-zinc-800 pt-4">
+              <label htmlFor="split-notes" className="block text-xs font-medium text-zinc-300">
+                {s.notesLabel}
+              </label>
+              <textarea
+                id="split-notes"
+                rows={3}
+                value={data.notes}
+                onChange={(e) => setData((p) => ({ ...p, notes: e.target.value }))}
+                className="w-full rounded-lg border border-zinc-800 bg-[#09090B] p-3 text-xs leading-relaxed text-zinc-200 focus:border-[#D4AF37] focus:outline-none focus:ring-1 focus:ring-[#D4AF37]"
+              />
+            </div>
+          </div>
+        </div>
+
+        {/* Right Column: Live Split Sheet Confirmation Document */}
+        <div className="space-y-4 lg:sticky lg:top-6 lg:col-span-5">
+          {/* Action Buttons */}
+          <div className="no-print flex flex-wrap items-center gap-3">
+            <button
+              type="button"
+              onClick={handleOpenOverview}
+              disabled={isGeneratingOverview}
+              className="studio-cta flex flex-1 items-center justify-center gap-2 rounded-lg bg-[#D4AF37] px-4 py-3 text-sm font-bold text-zinc-950 hover:bg-[#E5C158] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#D4AF37] disabled:cursor-wait disabled:opacity-80 whitespace-nowrap"
+            >
+              {isGeneratingOverview ? (
+                <>
+                  <Loader2 className="h-4 w-4 animate-spin" aria-hidden="true" />
+                  <span>{s.generatingOverviewBtn}</span>
+                </>
+              ) : (
+                <>
+                  <ImageIcon className="h-4 w-4" aria-hidden="true" />
+                  <span>{s.overviewBtn}</span>
+                </>
+              )}
+            </button>
+
+            <button
+              type="button"
+              onClick={handlePrint}
+              className="studio-btn-secondary inline-flex items-center justify-center gap-2 rounded-lg border border-zinc-700 bg-zinc-900 px-4 py-3 text-sm font-medium text-zinc-200 hover:border-zinc-500 hover:text-white focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#D4AF37] whitespace-nowrap shrink-0"
+            >
+              <Printer className="h-4 w-4" aria-hidden="true" />
+              <span>{s.printPdfBtn}</span>
+            </button>
+          </div>
+
+          {/* Printable Confirmation Document */}
+          <div className="print-sheet relative overflow-hidden rounded-xl border border-zinc-800 bg-[#0E0E11] p-6 sm:p-7">
+            {/* Background Watermark for Printed PDF */}
+            <div
+              aria-hidden="true"
+              className="print-watermark pointer-events-none absolute inset-0 z-0 flex select-none flex-col items-center justify-center gap-20 overflow-hidden"
+            >
+              <span className="-rotate-[28deg] whitespace-nowrap font-display text-3xl font-bold tracking-[0.14em] text-zinc-400/[0.045] sm:text-4xl print:text-5xl">
+                The Deal Guardian
+              </span>
+              <span className="-rotate-[28deg] whitespace-nowrap font-display text-3xl font-bold tracking-[0.14em] text-zinc-400/[0.045] sm:text-4xl print:text-5xl">
+                The Deal Guardian
+              </span>
+            </div>
+
+            <div className="relative z-10 space-y-6">
+              {/* Centered Top-of-Paper Brand Logo */}
+              <div className="flex justify-center">
+                <div className="print-logo-crest flex h-14 w-14 items-center justify-center overflow-hidden rounded-xl border border-[#D4AF37]/40 bg-[#050505] p-1.5 sm:h-16 sm:w-16">
+                  {logoLoadFailed ? (
+                    <span className="font-display text-lg font-extrabold tracking-tight">
+                      <span className="print-logo-td text-white">TD</span>
+                      <span className="print-logo-g text-[#D4AF37]">G</span>
+                    </span>
+                  ) : (
+                    <img
+                      src={TDG_LOGO_SRC}
+                      alt="The Deal Guardian TDG Logo"
+                      referrerPolicy="no-referrer"
+                      onError={() => setLogoLoadFailed(true)}
+                      className="h-full w-full object-contain"
+                    />
+                  )}
+                </div>
+              </div>
+
+              <div className="border-b border-zinc-800 pb-4">
+                <p className="font-mono text-xs uppercase tracking-wider text-[#D4AF37]">
+                  {s.docAgreementHeader}
+                </p>
+                <h2 className="mt-1 font-display text-xl font-bold text-white">
+                  {data.songTitle.trim() || s.docFallbackSongTitle}
+                </h2>
+                <div className="mt-2 flex flex-wrap items-center gap-x-3 gap-y-1 text-xs text-zinc-400">
+                  <span>
+                    {s.docArtistPrefix} {data.artistProject.trim() || '-'}
+                  </span>
+                  <span aria-hidden="true">·</span>
+                  <span className="font-mono tabular-nums">
+                    {s.docDatePrefix} {data.agreementDate || '-'}
+                  </span>
+                  {data.isrc.trim() && (
+                    <>
+                      <span aria-hidden="true">·</span>
+                      <span className="font-mono">ISRC: {data.isrc.trim()}</span>
+                    </>
+                  )}
+                </div>
+              </div>
+
+              {/* Summary Table */}
+              <div className="overflow-x-auto">
+                <table className="w-full text-left text-xs">
+                  <thead>
+                    <tr className="border-b border-zinc-800 text-zinc-400">
+                      <th className="pb-2.5 font-medium">{s.docTableCollab}</th>
+                      <th className="pb-2.5 text-right font-medium">{s.docTablePub}</th>
+                      <th className="pb-2.5 text-right font-medium">{s.docTableMaster}</th>
+                    </tr>
+                  </thead>
+                  <tbody className="divide-y divide-zinc-800/70">
+                    {data.collaborators.map((c, idx) => (
+                      <tr key={c.id}>
+                        <td className="py-3 pr-3">
+                          <p className="font-medium text-zinc-100">
+                            {c.name.trim() || `${s.docCollabFallbackPrefix}${idx + 1}`}
+                          </p>
+                          <p className="text-[11px] text-zinc-400">{c.role}</p>
+                          {c.contact.trim() && (
+                            <p className="text-[11px] text-zinc-500">{c.contact.trim()}</p>
+                          )}
+                        </td>
+                        <td className="py-3 text-right font-mono font-semibold text-zinc-100 tabular-nums">
+                          {c.publishingShare}%
+                        </td>
+                        <td className="py-3 text-right font-mono font-semibold text-zinc-100 tabular-nums">
+                          {c.masterShare}%
+                        </td>
+                      </tr>
+                    ))}
+                  </tbody>
+                  <tfoot>
+                    <tr className="border-t border-zinc-700 font-semibold">
+                      <td className="pt-3 text-zinc-300">{s.docTotalLabel}</td>
+                      <td
+                        className={`pt-3 text-right font-mono tabular-nums ${
+                          isPublishingValid ? 'text-[#D4AF37]' : 'text-red-400'
+                        }`}
+                      >
+                        {totalPublishing.toFixed(1)}%
+                      </td>
+                      <td
+                        className={`pt-3 text-right font-mono tabular-nums ${
+                          isMasterValid ? 'text-[#D4AF37]' : 'text-red-400'
+                        }`}
+                      >
+                        {totalMaster.toFixed(1)}%
+                      </td>
+                    </tr>
+                  </tfoot>
+                </table>
+              </div>
+
+              {data.notes.trim() && (
+                <div className="border-t border-zinc-800 pt-4 text-xs leading-relaxed text-zinc-400">
+                  <p className="mb-1 font-medium text-zinc-300">{s.docNotesHeader}</p>
+                  <p>{data.notes}</p>
+                </div>
+              )}
+
+              {/* Signature Lines for Print */}
+              <div className="grid grid-cols-2 gap-4 border-t border-zinc-800 pt-5 text-[11px] text-zinc-500">
+                {data.collaborators.slice(0, 4).map((c, idx) => (
+                  <div key={c.id} className="space-y-3 pt-2">
+                    <div className="h-px bg-zinc-700" />
+                    <p className="truncate">
+                      {s.docSignPrefix}{' '}
+                      {c.name.trim() || `${s.docSignFallbackPrefix}${idx + 1}`}
+                    </p>
+                  </div>
+                ))}
+              </div>
+            </div>
+          </div>
+        </div>
+      </div>
+
+      {/* Image Overview Preview Modal (acts like Print Preview, outputs PNG image) */}
+      <AnimatePresence>
+        {overviewImage && (
+          <motion.div
+            initial={{ opacity: 0 }}
+            animate={{ opacity: 1 }}
+            exit={{ opacity: 0 }}
+            transition={{ duration: 0.16, ease: [0.16, 1, 0.3, 1] }}
+            className="no-print fixed inset-0 z-50 flex items-center justify-center bg-black/80 p-4 backdrop-blur-sm"
+            onClick={() => setOverviewImage(null)}
+            role="dialog"
+            aria-modal="true"
+            aria-labelledby="split-overview-modal-title"
+          >
+            <motion.div
+              initial={{ opacity: 0, scale: 0.97, y: 10 }}
+              animate={{ opacity: 1, scale: 1, y: 0 }}
+              exit={{ opacity: 0, scale: 0.97, y: 6 }}
+              transition={{ duration: 0.18, ease: [0.16, 1, 0.3, 1] }}
+              onClick={(e) => e.stopPropagation()}
+              className="flex max-h-[90vh] w-full max-w-3xl flex-col overflow-hidden rounded-xl border border-zinc-800 bg-[#111114] shadow-2xl"
+            >
+              <div className="flex items-start justify-between gap-4 border-b border-zinc-800 px-5 py-4 sm:px-6">
+                <div className="space-y-1">
+                  <h2
+                    id="split-overview-modal-title"
+                    className="font-display text-base font-bold text-white sm:text-lg"
+                  >
+                    {s.overviewModalTitle}
+                  </h2>
+                  <p className="text-xs text-zinc-400">{s.overviewModalSubtitle}</p>
+                </div>
+                <button
+                  type="button"
+                  onClick={() => setOverviewImage(null)}
+                  className="inline-flex h-8 w-8 shrink-0 items-center justify-center rounded-lg border border-zinc-800 text-zinc-400 hover:border-zinc-600 hover:text-white focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#D4AF37]"
+                  aria-label={s.closeOverviewBtn}
+                >
+                  <X className="h-4 w-4" />
+                </button>
+              </div>
+
+              <div className="flex-1 overflow-y-auto bg-[#09090B] p-4 sm:p-6">
+                <img
+                  src={overviewImage.dataUrl}
+                  alt={s.overviewModalTitle}
+                  className="mx-auto w-full max-w-[640px] rounded-lg border border-zinc-800 shadow-2xl"
+                />
+              </div>
+
+              <div className="flex flex-wrap items-center justify-between gap-3 border-t border-zinc-800 bg-[#111114] px-5 py-3.5 sm:px-6">
+                <button
+                  type="button"
+                  onClick={handleCopySummary}
+                  className="studio-btn-secondary inline-flex items-center gap-2 rounded-lg border border-zinc-700 bg-zinc-900 px-3.5 py-2.5 text-xs font-medium text-zinc-200 hover:border-zinc-500 hover:text-white focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#D4AF37] whitespace-nowrap"
+                >
+                  {copiedSummary ? (
+                    <>
+                      <Check className="h-3.5 w-3.5 text-emerald-400" aria-hidden="true" />
+                      <span className="text-emerald-300">{s.copiedSummaryBtn}</span>
+                    </>
+                  ) : (
+                    <>
+                      <Copy className="h-3.5 w-3.5 text-[#D4AF37]" aria-hidden="true" />
+                      <span>{s.copySummaryBtn}</span>
+                    </>
+                  )}
+                </button>
+
+                <div className="flex items-center gap-2.5">
+                  <button
+                    type="button"
+                    onClick={() => setOverviewImage(null)}
+                    className="studio-btn-secondary rounded-lg border border-zinc-700 bg-zinc-900 px-4 py-2.5 text-xs font-semibold text-zinc-200 hover:border-zinc-500 hover:text-white focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#D4AF37] whitespace-nowrap"
+                  >
+                    {s.closeOverviewBtn}
+                  </button>
+
+                  <button
+                    type="button"
+                    onClick={handleSaveOverviewImage}
+                    className="studio-cta inline-flex items-center gap-2 rounded-lg bg-[#D4AF37] px-5 py-2.5 text-xs font-bold text-zinc-950 hover:bg-[#E5C158] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#D4AF37] whitespace-nowrap"
+                  >
+                    <Download className="h-4 w-4" aria-hidden="true" />
+                    <span>{s.saveImageBtn}</span>
+                  </button>
+                </div>
+              </div>
+            </motion.div>
+          </motion.div>
+        )}
+      </AnimatePresence>
+    </section>
+  );
+};

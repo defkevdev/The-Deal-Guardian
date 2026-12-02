@@ -1,0 +1,142 @@
+rules_version = '2';
+
+service cloud.firestore {
+  match /databases/{database}/documents {
+    // Global default-deny safety net
+    match /{document=**} {
+      allow read, write: if false;
+    }
+
+    function isValidId(id) {
+      return id is string && id.size() >= 1 && id.size() <= 128 && id.matches('^[a-zA-Z0-9_\\-]+$');
+    }
+
+    function incoming() {
+      return request.resource.data;
+    }
+
+    function existing() {
+      return resource.data;
+    }
+
+    function isSignedIn() {
+      return request.auth != null;
+    }
+
+    function isVerifiedEmail() {
+      return isSignedIn() && request.auth.token.email_verified == true;
+    }
+
+    function isAdmin() {
+      return isVerifiedEmail() && (
+        request.auth.token.email == 'paekevinlee@gmail.com' ||
+        exists(/databases/$(database)/documents/admins/$(request.auth.uid))
+      );
+    }
+
+    function isValidAnalyticsEvent(data) {
+      return data.keys().hasAll(['eventType', 'page', 'sessionId', 'dateKey', 'createdAt']) &&
+        data.keys().hasOnly(['eventType', 'page', 'sessionId', 'dateKey', 'detail', 'createdAt']) &&
+        data.eventType in ['page_view', 'contract_scan', 'split_sheet_copy', 'split_sheet_print', 'email_copy'] &&
+        data.page in ['home', 'scanner', 'split-sheet', 'dashboard'] &&
+        data.sessionId is string &&
+        data.sessionId.size() >= 8 &&
+        data.sessionId.size() <= 64 &&
+        data.sessionId.matches('^[a-zA-Z0-9_\\-]+$') &&
+        data.dateKey is string &&
+        data.dateKey.size() == 10 &&
+        data.dateKey.matches('^20[0-9]{2}-[0-9]{2}-[0-9]{2}$') &&
+        (!('detail' in data) || (data.detail is string && data.detail.size() <= 120)) &&
+        data.createdAt == request.time;
+    }
+
+    function isValidAnalyticsSettings(data) {
+      return data.keys().hasAll(['gaMeasurementId', 'updatedAt']) &&
+        data.keys().hasOnly(['gaMeasurementId', 'updatedAt']) &&
+        data.gaMeasurementId is string &&
+        data.gaMeasurementId.size() <= 32 &&
+        data.gaMeasurementId.matches('^(|G-[A-Z0-9]{6,20})$') &&
+        data.updatedAt == request.time;
+    }
+
+    function isValidAdminUser(data) {
+      return data.keys().hasAll(['role', 'createdAt']) &&
+        data.keys().hasOnly(['role', 'createdAt']) &&
+        data.role == 'admin' &&
+        data.createdAt == request.time;
+    }
+
+    function isValidDonationCreate(data) {
+      return data.keys().hasAll(['donorName', 'amount', 'slipDataUrl', 'status', 'dateKey', 'sessionId', 'createdAt']) &&
+        data.keys().hasOnly(['donorName', 'amount', 'slipDataUrl', 'status', 'dateKey', 'sessionId', 'createdAt']) &&
+        data.donorName is string &&
+        data.donorName.size() >= 1 &&
+        data.donorName.size() <= 80 &&
+        (data.amount is int || data.amount is float) &&
+        data.amount > 0 &&
+        data.amount <= 10000000 &&
+        data.slipDataUrl is string &&
+        data.slipDataUrl.size() >= 50 &&
+        data.slipDataUrl.size() <= 350000 &&
+        data.slipDataUrl.matches('^data:image/(jpeg|png|webp);base64,[A-Za-z0-9+/=]+$') &&
+        data.status == 'pending' &&
+        data.dateKey is string &&
+        data.dateKey.size() == 10 &&
+        data.dateKey.matches('^20[0-9]{2}-[0-9]{2}-[0-9]{2}$') &&
+        data.sessionId is string &&
+        data.sessionId.size() >= 8 &&
+        data.sessionId.size() <= 64 &&
+        data.sessionId.matches('^[a-zA-Z0-9_\\-]+$') &&
+        data.createdAt == request.time;
+    }
+
+    function isValidDonationUpdate(data) {
+      return data.keys().hasAll(['donorName', 'amount', 'slipDataUrl', 'status', 'dateKey', 'sessionId', 'createdAt', 'updatedAt']) &&
+        data.keys().hasOnly(['donorName', 'amount', 'slipDataUrl', 'status', 'dateKey', 'sessionId', 'createdAt', 'updatedAt']) &&
+        data.status in ['pending', 'verified'] &&
+        data.donorName == existing().donorName &&
+        data.amount == existing().amount &&
+        data.slipDataUrl == existing().slipDataUrl &&
+        data.dateKey == existing().dateKey &&
+        data.sessionId == existing().sessionId &&
+        data.createdAt == existing().createdAt &&
+        data.updatedAt == request.time;
+    }
+
+    // Append-only anonymous usage telemetry events; readable only by founder/admin
+    match /analytics_events/{eventId} {
+      allow create: if isValidId(eventId) && isValidAnalyticsEvent(incoming());
+      allow get: if isValidId(eventId) && isAdmin();
+      allow list: if isAdmin();
+      allow update: if false;
+      allow delete: if isValidId(eventId) && isAdmin();
+    }
+
+    // Publicly readable non-PII GA4 Measurement ID document; writable only by founder/admin
+    match /settings/{settingId} {
+      allow get: if settingId == 'analytics';
+      allow list: if false;
+      allow create, update: if settingId == 'analytics' && isAdmin() && isValidAnalyticsSettings(incoming());
+      allow delete: if false;
+    }
+
+    // Admin role directory
+    match /admins/{userId} {
+      allow get: if isValidId(userId) && isAdmin();
+      allow list: if isAdmin();
+      allow create: if isValidId(userId) && isAdmin() && isValidAdminUser(incoming());
+      allow update: if false;
+      allow delete: if isValidId(userId) && isAdmin();
+    }
+
+    // Publicly submittable donation records & slips; readable/manageable exclusively by founder/admin
+    match /donations/{donationId} {
+      allow create: if isValidId(donationId) && isValidDonationCreate(incoming());
+      allow get: if isValidId(donationId) && isAdmin();
+      allow list: if isAdmin();
+      allow update: if isValidId(donationId) && isAdmin() && isValidDonationUpdate(incoming()) &&
+        incoming().diff(existing()).affectedKeys().hasOnly(['status', 'updatedAt']);
+      allow delete: if isValidId(donationId) && isAdmin();
+    }
+  }
+}

@@ -1,0 +1,145 @@
+@import "tailwindcss";
+@custom-variant dark (&:where(.dark, .dark *));
+
+@theme {
+  --font-sans: "Plus Jakarta Sans", "Noto Sans Thai", "Noto Sans SC", system-ui, sans-serif;
+  --font-display: "Outfit", "Noto Sans Thai", "Noto Sans SC", system-ui, sans-serif;
+  --font-mono: "JetBrains Mono", ui-monospace, SFMono-Regular, monospace;
+}
+
+@layer base {
+  html {
+    scroll-behavior: smooth;
+  }
+
+  body {
+    font-family: var(--font-sans);
+    background-color: #09090b;
+    color: #f4f4f5;
+  }
+
+  h1, h2, h3, .font-display {
+    font-family: var(--font-display);
+  }
+
+  button,
+  [role="button"],
+  a {
+    transition-property: transform, opacity, color, background-color, border-color, box-shadow;
+    transition-duration: 160ms;
+    transition-timing-function: cubic-bezier(0.16, 1, 0.3, 1);
+  }
+
+  button:not(:disabled):active,
+  [role="button"]:not([aria-disabled="true"]):active {
+    transform: scale(0.975);
+  }
+}
+
+.studio-cta {
+  transition-property: transform, background-color, box-shadow, opacity;
+  transition-duration: 180ms;
+  transition-timing-function: cubic-bezier(0.16, 1, 0.3, 1);
+}
+
+.studio-cta:not(:disabled):hover {
+  transform: translateY(-1px);
+  box-shadow: 0 8px 24px -8px rgba(212, 175, 55, 0.45);
+}
+
+.studio-cta:not(:disabled):active {
+  transform: translateY(0) scale(0.975);
+  box-shadow: 0 2px 10px -4px rgba(212, 175, 55, 0.35);
+}
+
+.studio-btn-secondary {
+  transition-property: transform, color, background-color, border-color, box-shadow;
+  transition-duration: 170ms;
+  transition-timing-function: cubic-bezier(0.16, 1, 0.3, 1);
+}
+
+.studio-btn-secondary:not(:disabled):hover {
+  transform: translateY(-1px);
+}
+
+.studio-btn-secondary:not(:disabled):active {
+  transform: translateY(0) scale(0.975);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  html {
+    scroll-behavior: auto;
+  }
+
+  button,
+  [role="button"],
+  a,
+  .studio-cta,
+  .studio-btn-secondary {
+    transition-duration: 0.01ms !important;
+  }
+
+  button:not(:disabled):active,
+  [role="button"]:not([aria-disabled="true"]):active,
+  .studio-cta:not(:disabled):hover,
+  .studio-cta:not(:disabled):active,
+  .studio-btn-secondary:not(:disabled):hover,
+  .studio-btn-secondary:not(:disabled):active {
+    transform: none !important;
+  }
+}
+
+.studio-grid-bg {
+  background-image:
+    linear-gradient(to right, rgba(255, 255, 255, 0.025) 1px, transparent 1px),
+    linear-gradient(to bottom, rgba(255, 255, 255, 0.025) 1px, transparent 1px);
+  background-size: 40px 40px;
+}
+
+@media print {
+  body {
+    background-color: #ffffff !important;
+    color: #09090b !important;
+  }
+
+  .no-print {
+    display: none !important;
+  }
+
+  .print-sheet {
+    position: relative !important;
+    overflow: hidden !important;
+    background-color: #ffffff !important;
+    color: #09090b !important;
+    border: 1px solid #d4d4d8 !important;
+    box-shadow: none !important;
+    -webkit-print-color-adjust: exact;
+    print-color-adjust: exact;
+  }
+
+  .print-sheet * {
+    color: #09090b !important;
+    border-color: #d4d4d8 !important;
+  }
+
+  .print-sheet .print-watermark,
+  .print-sheet .print-watermark * {
+    color: rgba(9, 9, 11, 0.075) !important;
+    border-color: transparent !important;
+  }
+
+  .print-sheet .print-logo-crest {
+    background-color: #050505 !important;
+    border-color: #d4af37 !important;
+    -webkit-print-color-adjust: exact;
+    print-color-adjust: exact;
+  }
+
+  .print-sheet .print-logo-crest .print-logo-td {
+    color: #ffffff !important;
+  }
+
+  .print-sheet .print-logo-crest .print-logo-g {
+    color: #d4af37 !important;
+  }
+}
