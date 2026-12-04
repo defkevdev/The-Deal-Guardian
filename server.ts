@@ -132,14 +132,16 @@ const LANGUAGE_OUTPUT_GUIDANCE: Record<
     riskLevels: 'ปลอดภัย, ควรระวัง, or อันตราย',
     promptDirective:
       'วิเคราะห์สัญญาฉบับนี้อย่างละเอียดตามหลัก 4 Pillars และสรุปผลเป็นภาษาไทยทั้งหมด (ยกเว้นศัพท์กฎหมาย/ธุรกิจเพลงสากลที่วงการนิยมใช้ทับศัพท์ ให้วงเล็บอธิบายให้เข้าใจง่าย)',
-    emailGuidance: 'Write the negotiation draft email in polite, firm, professional Thai.',
+    emailGuidance:
+      'Write the negotiation draft email in polite, calm, practical Thai from the direct first-person perspective of an independent artist/producer/creator negotiating directly (never claim a legal team, attorney, or business affairs team reviewed it unless stated in the contract; avoid clunky bracket placeholders like [ชื่อ...] or [บริษัท]).',
   },
   en: {
     name: 'English',
     riskLevels: 'Safe, Caution, or High Risk',
     promptDirective:
       'Analyze this contract thoroughly through the 4 Pillars and write ALL output fields strictly in clear, sharp, plain-English (keeping standard music-business terms like Master, Publishing, In Perpetuity, Net-90, Kill Fee clear and actionable).',
-    emailGuidance: 'Write the negotiation draft email in polite, firm, professional English.',
+    emailGuidance:
+      'Write the negotiation draft email in natural, polite, firm English from the direct first-person perspective ("I") of an independent artist/producer/creator (never invent or claim that a "legal team", "attorney", or "business affairs team" reviewed it unless explicitly present in the contract; avoid clunky bracket placeholders like [Recipient Name] or [Your Name]).',
   },
   zh: {
     name: 'Simplified Chinese (简体中文)',
@@ -147,13 +149,13 @@ const LANGUAGE_OUTPUT_GUIDANCE: Record<
     promptDirective:
       '请严格按照四大支柱深入分析本合约，并将所有输出字段完全使用自然、专业、通俗易懂的简体中文撰写（关键国际音乐/版权术语如 Master、Publishing、In Perpetuity、Net-90、Kill Fee 可在括号内保留英文对照）。',
     emailGuidance:
-      'Write the negotiation draft email in polite, firm, professional Simplified Chinese (简体中文).',
+      'Write the negotiation draft email in natural, polite, firm Simplified Chinese (简体中文) from the direct first-person perspective of an independent artist/producer/creator (never invent claims that a legal team or lawyer reviewed it unless explicitly stated in the contract; avoid bracket placeholders like [对方称呼] or [您的名字]).',
   },
 };
 
 function getAnalysisSystemInstruction(lang: AppLanguage): string {
   const cfg = LANGUAGE_OUTPUT_GUIDANCE[lang];
-  return `You are an elite, street-smart Music Business & Creator Deal Strategist ('The Deal Guardian'). Analyze contracts strictly through 4 pillars: 1. Fairness Score (0-10), 2. Ownership & Rights (Master/Publishing/In Perpetuity traps), 3. Money & Hidden Deductions (Net-90, Kill fees), 4. Control & Lock-in (Exclusivity). Output EVERY text field strictly in ${cfg.name}, using riskLevel values from (${cfg.riskLevels}). Include: VERDICT & SCORE, RED FLAGS, YELLOW FLAGS, COUNTER-OFFER STRATEGY, and a ready-to-copy NEGOTIATION DRAFT email. ${cfg.emailGuidance}`;
+  return `You are an elite, street-smart Music Business & Creator Deal Strategist ('The Deal Guardian'). Analyze contracts strictly through 4 pillars: 1. Fairness Score (0-10), 2. Ownership & Rights (Master/Publishing/In Perpetuity traps), 3. Money & Hidden Deductions (Net-90, Kill fees), 4. Control & Lock-in (Exclusivity). Output EVERY text field strictly in ${cfg.name}, using riskLevel values from (${cfg.riskLevels}). Include: VERDICT & SCORE, RED FLAGS, YELLOW FLAGS, COUNTER-OFFER STRATEGY, and a ready-to-send NEGOTIATION DRAFT email written in a real independent creator's direct voice without fabricated legal-team claims or bracket placeholders. ${cfg.emailGuidance}`;
 }
 
 const analysisResponseSchema = {
@@ -262,10 +264,10 @@ const analysisResponseSchema = {
     },
     negotiationDraft: {
       type: Type.OBJECT,
-      description: 'Professional NEGOTIATION DRAFT email ready to copy-paste in the requested language.',
+      description: 'Natural NEGOTIATION DRAFT email written in a direct creator voice ready to copy-paste and send immediately in the requested language.',
       properties: {
-        subject: { type: Type.STRING, description: 'Email subject line ready to send.' },
-        body: { type: Type.STRING, description: 'Complete polite, firm, professional negotiation email body ready to copy-paste.' },
+        subject: { type: Type.STRING, description: 'Natural email subject line ready to send without bracket placeholders.' },
+        body: { type: Type.STRING, description: 'Natural, polite, direct creator-to-counterparty email body ready to copy-paste immediately. Never claim a legal or business affairs team reviewed it; avoid [Name] or [Company] bracket placeholders.' },
       },
       required: ['subject', 'body'],
     },
@@ -308,7 +310,7 @@ const ANALYSIS_FALLBACKS: Record<
     verdictSummary: 'กรุณาตรวจสอบรายละเอียดแต่ละข้อด้านล่าง',
     draftSubject: 'ขอหารือปรับแก้เงื่อนไขสัญญาเพิ่มเติม',
     draftBody:
-      'สวัสดีครับ/ค่ะ ขอบคุณสำหรับร่างสัญญา ทางเรามีข้อเสนอปรับแก้บางประเด็นเพื่อความชัดเจนและเป็นธรรมกับทั้งสองฝ่ายครับ/ค่ะ',
+      'สวัสดีครับ/ค่ะ\n\nขอบคุณสำหรับร่างสัญญาฉบับนี้นะครับ/คะ ก่อนลงนาม อยากขอหารือปรับแก้เงื่อนไขบางจุดเพื่อให้สัดส่วนสิทธิ์และรายละเอียดการทำงานชัดเจนและสบายใจกันทั้งสองฝ่ายครับ/ค่ะ',
   },
   en: {
     riskLevel: 'Caution',
@@ -321,7 +323,7 @@ const ANALYSIS_FALLBACKS: Record<
     verdictSummary: 'Please review the detailed clause breakdown below.',
     draftSubject: 'Proposed Revisions to Draft Agreement',
     draftBody:
-      'Hello,\n\nThank you for sharing the draft agreement. Before signing, we would like to discuss a few adjustments to ensure the terms are clear and fair for both sides.',
+      'Hello,\n\nThank you for sharing the draft agreement. Before signing, I would like to discuss a few adjustments so the terms are clear and fair for both sides.',
   },
   zh: {
     riskLevel: '需注意',
@@ -332,9 +334,9 @@ const ANALYSIS_FALLBACKS: Record<
     counterTopic: '建议谈判事项',
     verdictLabel: '合约分析摘要',
     verdictSummary: '请查看下方各条款的详细解析与建议。',
-    draftSubject: '关于合约草案条款修改建议的沟通',
+    draftSubject: '关于合约草案条款微调的沟通',
     draftBody:
-      '您好：\n\n感谢您发来的合约草案。在正式签署前，我们希望能就其中几项条款进行友好协商与微调，以确保双方权益清晰公平。',
+      '您好：\n\n感谢发来合约草案。在正式签署前，希望能就其中几项条款沟通微调，让双方的合作条件更清晰、对等。',
   },
 };
 
@@ -711,7 +713,7 @@ async function startServer() {
               guidance.promptDirective,
               fileName ? `Uploaded file name: ${String(fileName).slice(0, 120)}` : '',
               clampedText ? `Contract text provided by user:\n---\n${clampedText}\n---` : '',
-              `Output valid, concise JSON matching the schema in ${guidance.name}, including VERDICT & SCORE, 3 Pillars, RED FLAGS, YELLOW FLAGS, COUNTER-OFFER STRATEGY, and a ready-to-send NEGOTIATION DRAFT email. Keep wording crisp and non-repetitive.`,
+              `Output valid, concise JSON matching the schema in ${guidance.name}, including VERDICT & SCORE, 3 Pillars, RED FLAGS, YELLOW FLAGS, COUNTER-OFFER STRATEGY, and a ready-to-send NEGOTIATION DRAFT email. Keep wording crisp and non-repetitive. For negotiationDraft: write naturally as the creator/artist speaking directly (do not mention a "legal team", "lawyer", or "business affairs team" unless explicitly stated in the contract), use any real project/party names from the contract if present, and avoid awkward bracket placeholders like [Name] or [Company] by using clean direct greetings and closings.`,
             ].filter(Boolean);
 
             parts.push({ text: promptLines.join('\n\n') });
@@ -1062,14 +1064,14 @@ async function startServer() {
         try {
           const guidance = LANGUAGE_OUTPUT_GUIDANCE[lang];
           const prompt = [
-            `Write a concise, ready-to-copy negotiation objection / counter-offer paragraph strictly in ${guidance.name}.`,
+            `Write a concise, natural, ready-to-copy negotiation reply strictly in ${guidance.name}.`,
             toneGuidance[safeTone],
             `Clause Title: ${cleanTitle || '-'}`,
             cleanRef ? `Clause Reference: ${cleanRef}` : '',
             cleanExplanation ? `Why it is risky: ${cleanExplanation}` : '',
             cleanImpact ? `Impact on creator: ${cleanImpact}` : '',
             cleanStrategyHint ? `Existing strategy hint: ${cleanStrategyHint}` : '',
-            'Output ONLY the ready-to-send counter-offer message text (3-5 clear sentences max, no markdown headers or JSON).',
+            'Rules: Write directly in the natural first-person voice of an independent artist/producer/creator. Do NOT claim that a legal team, attorney, or business affairs team reviewed it. Do NOT use bracketed placeholders like [Name] or [Company]. Output ONLY the ready-to-send counter-offer message text (3-5 clear sentences max, no markdown headers or JSON).',
           ]
             .filter(Boolean)
             .join('\n');
@@ -1082,7 +1084,7 @@ async function startServer() {
               contents: prompt,
               config: {
                 systemInstruction:
-                  "You are 'The Deal Guardian', a sharp Music Business Deal Strategist writing copy-pasteable clause negotiation replies for artists.",
+                  "You are 'The Deal Guardian', a sharp Music Business Deal Strategist writing natural, direct, copy-pasteable clause negotiation replies in the independent creator's own voice (never inventing legal-team reviews or awkward bracket placeholders).",
                 maxOutputTokens: 350,
                 abortSignal: controller.signal,
               },

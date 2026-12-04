@@ -20,12 +20,19 @@ import {
   Trash2,
   Clock,
   X,
+  EyeOff,
 } from 'lucide-react';
 import { auth, db, googleProvider } from '../firebase';
 import {
+  deleteAnalyticsEventById,
+  deleteAnalyticsEventsBySession,
+  ensureFounderSelfTrackingExcluded,
   fetchAnalyticsSettings,
+  getCurrentSessionId,
+  isSelfTrackingExcluded,
   isValidGaMeasurementId,
   saveGaMeasurementId,
+  setSelfTrackingExcluded,
   StoredAnalyticsEvent,
   subscribeToAnalyticsEvents,
 } from '../services/analytics';
@@ -89,6 +96,21 @@ export const AnalyticsDashboard: React.FC = () => {
   const [gaSaveMessage, setGaSaveMessage] = useState<string | null>(null);
   const [gaErrorMessage, setGaErrorMessage] = useState<string | null>(null);
 
+  const [excludeSelfTracking, setExcludeSelfTracking] = useState<boolean>(() =>
+    isSelfTrackingExcluded()
+  );
+  const currentSessionId = useMemo(() => getCurrentSessionId(), []);
+  const [selectedSessionId, setSelectedSessionId] = useState('');
+  const [confirmDeleteSessionMode, setConfirmDeleteSessionMode] = useState<
+    'selected' | 'current' | null
+  >(null);
+  const [isDeletingSession, setIsDeletingSession] = useState(false);
+  const [deletingEventId, setDeletingEventId] = useState<string | null>(null);
+  const [sessionFeedback, setSessionFeedback] = useState<{
+    type: 'success' | 'error';
+    text: string;
+  } | null>(null);
+
   const didLoadGaSettingsRef = useRef(false);
 
   useEffect(() => {
@@ -108,6 +130,8 @@ export const AnalyticsDashboard: React.FC = () => {
         currentUser.emailVerified;
 
       if (isFounder) {
+        const excluded = ensureFounderSelfTrackingExcluded();
+        setExcludeSelfTracking(excluded);
         setIsAdminUser(true);
         setAuthReady(true);
         return;
@@ -115,7 +139,12 @@ export const AnalyticsDashboard: React.FC = () => {
 
       try {
         const adminSnap = await getDoc(doc(db, 'admins', currentUser.uid));
-        setIsAdminUser(adminSnap.exists() && currentUser.emailVerified);
+        const isListedAdmin = adminSnap.exists() && currentUser.emailVerified;
+        if (isListedAdmin) {
+          const excluded = ensureFounderSelfTrackingExcluded();
+          setExcludeSelfTracking(excluded);
+        }
+        setIsAdminUser(isListedAdmin);
       } catch {
         setIsAdminUser(false);
       } finally {
@@ -191,13 +220,25 @@ export const AnalyticsDashboard: React.FC = () => {
     setAuthError(null);
     setIsSigningIn(true);
     try {
-      await signInWithPopup(auth, googleProvider);
+      const cred = await signInWithPopup(auth, googleProvider);
+      if (
+        cred.user.email?.toLowerCase() === FOUNDER_EMAIL &&
+        cred.user.emailVerified
+      ) {
+        setSelfTrackingExcluded(true);
+        setExcludeSelfTracking(true);
+      }
     } catch (err: unknown) {
       const message = err instanceof Error ? err.message : d.loginErrorFallback;
       setAuthError(message);
     } finally {
       setIsSigningIn(false);
     }
+  };
+
+  const handleToggleSelfTracking = () => {
+    const next = setSelfTrackingExcluded(!excludeSelfTracking);
+    setExcludeSelfTracking(next);
   };
 
   const handleSignOut = async () => {
@@ -296,6 +337,81 @@ export const AnalyticsDashboard: React.FC = () => {
       setDonationError(err instanceof Error ? err.message : d.errDeleteDonation);
     } finally {
       setUpdatingDonationId(null);
+    }
+  };
+
+  const sessionCounts = useMemo(() => {
+    const counts = new Map<string, number>();
+    for (const ev of events) {
+      if (!ev.sessionId) continue;
+      counts.set(ev.sessionId, (counts.get(ev.sessionId) || 0) + 1);
+    }
+    return counts;
+  }, [events]);
+
+  const sessionOptions = useMemo(() => {
+    const list = Array.from(sessionCounts.entries()).map(([sessionId, count]) => ({
+      sessionId,
+      count,
+      isCurrent: Boolean(currentSessionId && sessionId === currentSessionId),
+    }));
+    list.sort((a, b) => {
+      if (a.isCurrent !== b.isCurrent) return a.isCurrent ? -1 : 1;
+      return b.count - a.count;
+    });
+    return list;
+  }, [sessionCounts, currentSessionId]);
+
+  const currentSessionCount = currentSessionId
+    ? sessionCounts.get(currentSessionId) || 0
+    : 0;
+  const selectedSessionCount = selectedSessionId
+    ? sessionCounts.get(selectedSessionId) || 0
+    : 0;
+
+  const handleDeleteSessionLogs = async (
+    targetSessionId: string,
+    mode: 'selected' | 'current'
+  ) => {
+    if (!targetSessionId || isDeletingSession) return;
+    setSessionFeedback(null);
+    setIsDeletingSession(true);
+    try {
+      const { deletedCount } = await deleteAnalyticsEventsBySession(targetSessionId);
+      setConfirmDeleteSessionMode(null);
+      if (mode === 'selected' && selectedSessionId === targetSessionId) {
+        setSelectedSessionId('');
+      }
+      setSessionFeedback({
+        type: 'success',
+        text:
+          deletedCount > 0
+            ? `${d.sessionClearedMsgPrefix}${deletedCount}${d.sessionClearedMsgSuffix}`
+            : d.sessionEmptyMsg,
+      });
+    } catch (err: unknown) {
+      setSessionFeedback({
+        type: 'error',
+        text: err instanceof Error ? err.message : d.errDeleteSession,
+      });
+    } finally {
+      setIsDeletingSession(false);
+    }
+  };
+
+  const handleDeleteSingleEvent = async (eventId: string) => {
+    if (!eventId || deletingEventId) return;
+    setSessionFeedback(null);
+    setDeletingEventId(eventId);
+    try {
+      await deleteAnalyticsEventById(eventId);
+    } catch (err: unknown) {
+      setSessionFeedback({
+        type: 'error',
+        text: err instanceof Error ? err.message : d.errDeleteSession,
+      });
+    } finally {
+      setDeletingEventId(null);
     }
   };
 
@@ -522,6 +638,32 @@ export const AnalyticsDashboard: React.FC = () => {
               );
             })}
           </div>
+
+          <button
+            type="button"
+            onClick={handleToggleSelfTracking}
+            aria-pressed={excludeSelfTracking}
+            title={d.excludeSelfTitle}
+            className={`inline-flex items-center gap-1.5 rounded-lg border px-3 py-2 text-xs font-medium transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#D4AF37] whitespace-nowrap shrink-0 ${
+              excludeSelfTracking
+                ? 'border-[#D4AF37]/70 bg-[#15130D] text-[#E5C158] hover:border-[#D4AF37]'
+                : 'border-zinc-700 bg-zinc-900 text-zinc-400 hover:border-zinc-500 hover:text-zinc-200'
+            }`}
+          >
+            {excludeSelfTracking ? (
+              <EyeOff className="h-3.5 w-3.5 text-[#D4AF37]" aria-hidden="true" />
+            ) : (
+              <Eye className="h-3.5 w-3.5 text-zinc-400" aria-hidden="true" />
+            )}
+            <span>{d.excludeSelfLabel}</span>
+            <span
+              className={`font-semibold ${
+                excludeSelfTracking ? 'text-[#D4AF37]' : 'text-zinc-300'
+              }`}
+            >
+              {excludeSelfTracking ? d.excludeSelfOn : d.excludeSelfOff}
+            </span>
+          </button>
 
           <button
             type="button"
@@ -938,9 +1080,9 @@ export const AnalyticsDashboard: React.FC = () => {
         )}
       </div>
 
-      {/* Live Recent Activity Table */}
+      {/* Live Recent Activity Table + Session Cleanup Tools */}
       <div className="rounded-xl border border-zinc-800 bg-[#111114] p-6 space-y-4">
-        <div className="flex items-center justify-between gap-2">
+        <div className="flex flex-wrap items-center justify-between gap-3">
           <h2 className="font-display text-base font-semibold text-white">
             {d.activityTitle}
           </h2>
@@ -952,6 +1094,133 @@ export const AnalyticsDashboard: React.FC = () => {
             {d.activityShowingSuffix}
           </span>
         </div>
+
+        {/* Session Test Data Cleanup Bar */}
+        <div className="flex flex-wrap items-center justify-between gap-3 border-y border-zinc-800/80 py-3">
+          <div className="flex flex-wrap items-center gap-2">
+            <span className="text-xs font-medium text-zinc-400">
+              {d.sessionToolsLabel}
+            </span>
+
+            <select
+              aria-label={d.sessionToolsLabel}
+              value={selectedSessionId}
+              onChange={(e) => {
+                setSelectedSessionId(e.target.value);
+                setConfirmDeleteSessionMode(null);
+              }}
+              className="max-w-[260px] rounded-lg border border-zinc-800 bg-[#09090B] px-3 py-1.5 font-mono text-xs text-zinc-200 focus:border-[#D4AF37] focus:outline-none focus:ring-1 focus:ring-[#D4AF37]"
+            >
+              <option value="">{d.sessionSelectPlaceholder}</option>
+              {sessionOptions.map((opt) => (
+                <option key={opt.sessionId} value={opt.sessionId}>
+                  {opt.sessionId.slice(0, 14)} ({opt.count})
+                  {opt.isCurrent ? ` · ${d.thisBrowserTag}` : ''}
+                </option>
+              ))}
+            </select>
+
+            {selectedSessionId && (
+              confirmDeleteSessionMode === 'selected' ? (
+                <div className="inline-flex items-center gap-1.5">
+                  <button
+                    type="button"
+                    disabled={isDeletingSession}
+                    onClick={() =>
+                      void handleDeleteSessionLogs(selectedSessionId, 'selected')
+                    }
+                    className="rounded-lg border border-red-500/60 bg-red-950/60 px-2.5 py-1.5 text-xs font-semibold text-red-200 hover:bg-red-900/70 disabled:opacity-60 whitespace-nowrap"
+                  >
+                    {isDeletingSession
+                      ? d.deletingSessionBtn
+                      : `${d.confirmDeleteSessionPrefix}${selectedSessionCount}${d.confirmDeleteSessionSuffix}`}
+                  </button>
+                  <button
+                    type="button"
+                    disabled={isDeletingSession}
+                    onClick={() => setConfirmDeleteSessionMode(null)}
+                    className="rounded-lg border border-zinc-700 px-2.5 py-1.5 text-xs text-zinc-400 hover:text-white whitespace-nowrap"
+                  >
+                    {d.cancelBtn}
+                  </button>
+                </div>
+              ) : (
+                <button
+                  type="button"
+                  disabled={isDeletingSession}
+                  onClick={() => setConfirmDeleteSessionMode('selected')}
+                  className="inline-flex items-center gap-1.5 rounded-lg border border-red-900/60 bg-[#18080A] px-3 py-1.5 text-xs font-medium text-red-300 hover:border-red-500/60 hover:text-red-200 whitespace-nowrap"
+                >
+                  <Trash2 className="h-3.5 w-3.5" aria-hidden="true" />
+                  <span>{d.deleteSelectedSessionBtn}</span>
+                </button>
+              )
+            )}
+          </div>
+
+          {currentSessionId && (
+            <div className="flex flex-wrap items-center gap-2">
+              {confirmDeleteSessionMode === 'current' ? (
+                <div className="inline-flex items-center gap-1.5">
+                  <button
+                    type="button"
+                    disabled={isDeletingSession}
+                    onClick={() =>
+                      void handleDeleteSessionLogs(currentSessionId, 'current')
+                    }
+                    className="rounded-lg border border-red-500/60 bg-red-950/60 px-2.5 py-1.5 text-xs font-semibold text-red-200 hover:bg-red-900/70 disabled:opacity-60 whitespace-nowrap"
+                  >
+                    {isDeletingSession
+                      ? d.deletingSessionBtn
+                      : `${d.confirmDeleteSessionPrefix}${currentSessionCount}${d.confirmDeleteSessionSuffix}`}
+                  </button>
+                  <button
+                    type="button"
+                    disabled={isDeletingSession}
+                    onClick={() => setConfirmDeleteSessionMode(null)}
+                    className="rounded-lg border border-zinc-700 px-2.5 py-1.5 text-xs text-zinc-400 hover:text-white whitespace-nowrap"
+                  >
+                    {d.cancelBtn}
+                  </button>
+                </div>
+              ) : (
+                <button
+                  type="button"
+                  disabled={isDeletingSession}
+                  onClick={() => setConfirmDeleteSessionMode('current')}
+                  className="studio-btn-secondary inline-flex items-center gap-1.5 rounded-lg border border-zinc-700 bg-zinc-900 px-3 py-1.5 text-xs font-medium text-zinc-300 hover:border-[#D4AF37]/60 hover:text-white whitespace-nowrap"
+                >
+                  <Trash2 className="h-3.5 w-3.5 text-[#D4AF37]" aria-hidden="true" />
+                  <span>
+                    {d.clearCurrentSessionBtn}
+                    {currentSessionCount > 0 ? ` (${currentSessionCount})` : ''}
+                  </span>
+                </button>
+              )}
+            </div>
+          )}
+        </div>
+
+        {sessionFeedback && (
+          <div
+            role={sessionFeedback.type === 'error' ? 'alert' : 'status'}
+            className={`flex items-center justify-between gap-2 rounded-lg border px-3.5 py-2 text-xs ${
+              sessionFeedback.type === 'error'
+                ? 'border-red-900/70 bg-[#18080A] text-red-200'
+                : 'border-emerald-900/60 bg-[#0B1410] text-emerald-300'
+            }`}
+          >
+            <span>{sessionFeedback.text}</span>
+            <button
+              type="button"
+              onClick={() => setSessionFeedback(null)}
+              className="text-zinc-400 hover:text-white"
+              aria-label={d.slipCloseBtn}
+            >
+              <X className="h-3.5 w-3.5" />
+            </button>
+          </div>
+        )}
 
         {filteredEvents.length === 0 ? (
           <div className="rounded-lg border border-dashed border-zinc-800 bg-[#09090B] py-10 text-center space-y-1.5">
@@ -967,29 +1236,73 @@ export const AnalyticsDashboard: React.FC = () => {
                   <th className="py-2.5 pr-4 font-medium">{d.colActivityEvent}</th>
                   <th className="py-2.5 pr-4 font-medium">{d.colActivityPage}</th>
                   <th className="py-2.5 pr-4 font-medium">{d.colActivityDetail}</th>
-                  <th className="py-2.5 text-right font-medium">{d.colActivitySession}</th>
+                  <th className="py-2.5 pr-4 text-right font-medium">{d.colActivitySession}</th>
+                  <th className="py-2.5 text-right font-medium">{d.colActions}</th>
                 </tr>
               </thead>
               <tbody className="divide-y divide-zinc-800/70">
-                {filteredEvents.slice(0, 25).map((ev) => (
-                  <tr key={ev.id} className="hover:bg-zinc-900/40">
-                    <td className="py-2.5 pr-4 font-mono text-zinc-400 tabular-nums whitespace-nowrap">
-                      {formatTime(ev.createdAtMs, numLocale)}
-                    </td>
-                    <td className="py-2.5 pr-4 font-medium text-zinc-100 whitespace-nowrap">
-                      {d.eventLabels[ev.eventType] || ev.eventType}
-                    </td>
-                    <td className="py-2.5 pr-4 text-zinc-300 whitespace-nowrap">
-                      {d.pageLabels[ev.page] || ev.page}
-                    </td>
-                    <td className="py-2.5 pr-4 text-zinc-400 truncate max-w-[240px]">
-                      {ev.detail || '—'}
-                    </td>
-                    <td className="py-2.5 text-right font-mono text-zinc-500 tabular-nums whitespace-nowrap">
-                      {ev.sessionId.slice(0, 14)}
-                    </td>
-                  </tr>
-                ))}
+                {filteredEvents.slice(0, 25).map((ev) => {
+                  const isSelectedSession = Boolean(
+                    selectedSessionId && ev.sessionId === selectedSessionId
+                  );
+                  const isCurrentBrowser = Boolean(
+                    currentSessionId && ev.sessionId === currentSessionId
+                  );
+                  return (
+                    <tr
+                      key={ev.id}
+                      className={
+                        isSelectedSession
+                          ? 'bg-[#17140D]/70 hover:bg-[#1E1A10]'
+                          : 'hover:bg-zinc-900/40'
+                      }
+                    >
+                      <td className="py-2.5 pr-4 font-mono text-zinc-400 tabular-nums whitespace-nowrap">
+                        {formatTime(ev.createdAtMs, numLocale)}
+                      </td>
+                      <td className="py-2.5 pr-4 font-medium text-zinc-100 whitespace-nowrap">
+                        {d.eventLabels[ev.eventType] || ev.eventType}
+                      </td>
+                      <td className="py-2.5 pr-4 text-zinc-300 whitespace-nowrap">
+                        {d.pageLabels[ev.page] || ev.page}
+                      </td>
+                      <td className="py-2.5 pr-4 text-zinc-400 truncate max-w-[240px]">
+                        {ev.detail || '—'}
+                      </td>
+                      <td className="py-2.5 pr-4 text-right font-mono tabular-nums whitespace-nowrap">
+                        <button
+                          type="button"
+                          onClick={() => {
+                            setSelectedSessionId(ev.sessionId);
+                            setConfirmDeleteSessionMode(null);
+                          }}
+                          title={ev.sessionId}
+                          className={`rounded px-1.5 py-0.5 transition-colors hover:text-[#D4AF37] ${
+                            isSelectedSession
+                              ? 'text-[#D4AF37] font-semibold underline underline-offset-4'
+                              : isCurrentBrowser
+                              ? 'text-zinc-300'
+                              : 'text-zinc-500'
+                          }`}
+                        >
+                          {ev.sessionId.slice(0, 14)}
+                          {isCurrentBrowser ? ` (${d.thisBrowserTag})` : ''}
+                        </button>
+                      </td>
+                      <td className="py-2.5 text-right whitespace-nowrap">
+                        <button
+                          type="button"
+                          disabled={deletingEventId === ev.id || isDeletingSession}
+                          onClick={() => void handleDeleteSingleEvent(ev.id)}
+                          aria-label={d.deleteRowAria}
+                          className="inline-flex h-7 w-7 items-center justify-center rounded border border-zinc-800 text-zinc-500 hover:border-red-500/50 hover:text-red-300 disabled:opacity-50"
+                        >
+                          <Trash2 className="h-3.5 w-3.5" aria-hidden="true" />
+                        </button>
+                      </td>
+                    </tr>
+                  );
+                })}
               </tbody>
             </table>
           </div>

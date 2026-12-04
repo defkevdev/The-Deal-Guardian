@@ -281,6 +281,9 @@ export interface TranslationBundle {
     copiedBtn: string;
     copyBtn: string;
     subjectLabel: string;
+    bodyLabel: string;
+    draftEditHint: string;
+    resetDraftBtn: string;
     clauseCounterOffer: {
       triggerBtn: string;
       closeBtn: string;
@@ -655,6 +658,23 @@ export interface TranslationBundle {
     slipCloseBtn: string;
     errUpdateStatus: string;
     errDeleteDonation: string;
+    excludeSelfLabel: string;
+    excludeSelfOn: string;
+    excludeSelfOff: string;
+    excludeSelfTitle: string;
+    sessionToolsLabel: string;
+    sessionSelectPlaceholder: string;
+    thisBrowserTag: string;
+    clearCurrentSessionBtn: string;
+    deleteSelectedSessionBtn: string;
+    confirmDeleteSessionPrefix: string;
+    confirmDeleteSessionSuffix: string;
+    deletingSessionBtn: string;
+    deleteRowAria: string;
+    sessionClearedMsgPrefix: string;
+    sessionClearedMsgSuffix: string;
+    sessionEmptyMsg: string;
+    errDeleteSession: string;
   };
   preSignChecklist: {
     eyebrow: string;
@@ -685,7 +705,7 @@ export const TRANSLATIONS: Record<Locale, TranslationBundle> = {
       scanner: 'สแกนสัญญา (Scanner)',
       splitSheet: 'สร้างใบแบ่งส่วนแบ่ง (Split Sheet)',
       guide: 'คู่มือการใช้งาน',
-      analytics: 'สถิติ (Analytics)',
+      analytics: 'เข้าสู่ระบบแอดมิน',
       contactUs: 'Contact Us',
     },
     footer: {
@@ -1045,10 +1065,13 @@ export const TRANSLATIONS: Record<Locale, TranslationBundle> = {
       recommendedCounterLabel: 'ข้อเสนอที่ควรต่อรอง (Counter-Offer)',
       rationaleLabel: 'เหตุผลเชิงธุรกิจ:',
       draftTitle: 'ร่างอีเมลเจรจาต่อรอง (Negotiation Draft)',
-      draftSubtitle: 'คัดลอกข้อความด้านล่าง ปรับชื่อคู่สัญญา แล้วส่งอีเมลต่อรองได้ทันที',
+      draftSubtitle: 'พร้อมคัดลอกส่งได้ทันที หรือแก้ไขหัวข้อและเนื้อหาในกล่องด้านล่างก่อนกดคัดลอก',
       copiedBtn: 'คัดลอกแล้ว (Copied)',
       copyBtn: 'Copy Email',
-      subjectLabel: 'หัวข้ออีเมล (Subject):',
+      subjectLabel: 'หัวข้ออีเมล (Subject)',
+      bodyLabel: 'เนื้อหาอีเมล (Body)',
+      draftEditHint: 'สามารถพิมพ์แก้ไขชื่อเพลง วันเวลา หรือตัวเลขได้โดยตรงก่อนกด Copy Email',
+      resetDraftBtn: 'คืนค่าต้นฉบับ',
       clauseCounterOffer: {
         triggerBtn: 'Counter-Offer / จุดแย้งกลับ',
         closeBtn: 'ซ่อนข้อความโต้แย้ง',
@@ -1470,6 +1493,24 @@ export const TRANSLATIONS: Record<Locale, TranslationBundle> = {
       slipCloseBtn: 'ปิด',
       errUpdateStatus: 'ไม่สามารถอัปเดตสถานะสลิปได้',
       errDeleteDonation: 'ไม่สามารถลบรายการโดเนทได้',
+      excludeSelfLabel: 'ไม่นับสถิติจากเบราว์เซอร์นี้:',
+      excludeSelfOn: 'เปิด',
+      excludeSelfOff: 'ปิด',
+      excludeSelfTitle:
+        'เมื่อเปิดไว้ การใช้งานจากเบราว์เซอร์นี้จะไม่ถูกบันทึกเป็นสถิติ แม้จะออกจากระบบหน้า Admin แล้วก็ตาม',
+      sessionToolsLabel: 'ล้างข้อมูลทดสอบตาม Session:',
+      sessionSelectPlaceholder: 'เลือก Session ID จากตาราง...',
+      thisBrowserTag: 'เครื่องนี้',
+      clearCurrentSessionBtn: 'ล้าง Session ปัจจุบัน',
+      deleteSelectedSessionBtn: 'ลบทั้ง Session',
+      confirmDeleteSessionPrefix: 'ยืนยันลบ ',
+      confirmDeleteSessionSuffix: ' รายการ',
+      deletingSessionBtn: 'กำลังลบ...',
+      deleteRowAria: 'ลบรายการกิจกรรมนี้',
+      sessionClearedMsgPrefix: 'ล้างข้อมูล Session สำเร็จ (ลบออก ',
+      sessionClearedMsgSuffix: ' รายการ)',
+      sessionEmptyMsg: 'ไม่พบรายการกิจกรรมของ Session ที่เลือกในฐานข้อมูล',
+      errDeleteSession: 'ไม่สามารถลบรายการกิจกรรมของ Session นี้ได้',
     },
     preSignChecklist: {
       eyebrow: 'Pre-Sign Ready Check',
@@ -1516,7 +1557,7 @@ export const TRANSLATIONS: Record<Locale, TranslationBundle> = {
       scanner: 'Contract Scanner',
       splitSheet: 'Split Sheet',
       guide: 'User Guide',
-      analytics: 'Analytics',
+      analytics: 'Admin Login',
       contactUs: 'Contact Us',
     },
     footer: {
@@ -1876,10 +1917,13 @@ export const TRANSLATIONS: Record<Locale, TranslationBundle> = {
       recommendedCounterLabel: 'Recommended Counter-Offer',
       rationaleLabel: 'Business Rationale:',
       draftTitle: 'Negotiation Draft Email',
-      draftSubtitle: 'Copy the message below, fill in the recipient details, and send directly.',
+      draftSubtitle: 'Ready to copy-paste as-is, or customize the subject and body directly below before sending.',
       copiedBtn: 'Copied',
       copyBtn: 'Copy Email',
-      subjectLabel: 'Subject:',
+      subjectLabel: 'Subject',
+      bodyLabel: 'Email Body',
+      draftEditHint: 'You can edit any wording or numbers directly below before clicking Copy Email.',
+      resetDraftBtn: 'Restore Original',
       clauseCounterOffer: {
         triggerBtn: 'Counter-Offer / Objection',
         closeBtn: 'Hide Counter-Offer',
@@ -2301,6 +2345,24 @@ export const TRANSLATIONS: Record<Locale, TranslationBundle> = {
       slipCloseBtn: 'Close',
       errUpdateStatus: 'Unable to update donation status.',
       errDeleteDonation: 'Unable to delete donation record.',
+      excludeSelfLabel: 'Exclude this browser:',
+      excludeSelfOn: 'ON',
+      excludeSelfOff: 'OFF',
+      excludeSelfTitle:
+        'When ON, activity from this browser is never recorded in analytics, even after signing out.',
+      sessionToolsLabel: 'Clean test data by Session:',
+      sessionSelectPlaceholder: 'Select a Session ID...',
+      thisBrowserTag: 'This browser',
+      clearCurrentSessionBtn: 'Clear Current Session',
+      deleteSelectedSessionBtn: 'Delete Session',
+      confirmDeleteSessionPrefix: 'Confirm Delete (',
+      confirmDeleteSessionSuffix: ')',
+      deletingSessionBtn: 'Deleting...',
+      deleteRowAria: 'Delete activity record',
+      sessionClearedMsgPrefix: 'Cleared ',
+      sessionClearedMsgSuffix: ' event(s) for that session.',
+      sessionEmptyMsg: 'No stored events found for that session.',
+      errDeleteSession: 'Unable to delete session activity logs.',
     },
     preSignChecklist: {
       eyebrow: 'Pre-Sign Ready Check',
@@ -2347,7 +2409,7 @@ export const TRANSLATIONS: Record<Locale, TranslationBundle> = {
       scanner: '合约扫描 (Scanner)',
       splitSheet: '版权分成表 (Split Sheet)',
       guide: '使用指南',
-      analytics: '数据统计 (Analytics)',
+      analytics: '管理员登录',
       contactUs: '联系我们',
     },
     footer: {
@@ -2704,10 +2766,13 @@ export const TRANSLATIONS: Record<Locale, TranslationBundle> = {
       recommendedCounterLabel: '建议修改方案 (Counter-Offer)',
       rationaleLabel: '商业逻辑：',
       draftTitle: '谈判邮件草稿 (Negotiation Draft)',
-      draftSubtitle: '复制下方邮件内容，填写对方称呼后即可直接发送谈判。',
+      draftSubtitle: '可直接复制发送，或在下方文本框中按需微调主题与正文后再复制。',
       copiedBtn: '已复制 (Copied)',
       copyBtn: 'Copy Email',
-      subjectLabel: '邮件主题 (Subject)：',
+      subjectLabel: '邮件主题 (Subject)',
+      bodyLabel: '邮件正文 (Body)',
+      draftEditHint: '点击 Copy Email 前，可直接在下方编辑歌名、比例或细节。',
+      resetDraftBtn: '恢复原草稿',
       clauseCounterOffer: {
         triggerBtn: 'Counter-Offer / 反驳与修改建议',
         closeBtn: '收起反制文本',
@@ -3127,6 +3192,24 @@ export const TRANSLATIONS: Record<Locale, TranslationBundle> = {
       slipCloseBtn: '关闭',
       errUpdateStatus: '无法更新捐赠状态',
       errDeleteDonation: '无法删除捐赠记录',
+      excludeSelfLabel: '排除本机统计：',
+      excludeSelfOn: '开启',
+      excludeSelfOff: '关闭',
+      excludeSelfTitle:
+        '开启后，即使退出管理员账号，本浏览器上的所有访问与操作也不会被计入统计数据。',
+      sessionToolsLabel: '按 Session 清理测试数据：',
+      sessionSelectPlaceholder: '从列表选择 Session ID...',
+      thisBrowserTag: '本机',
+      clearCurrentSessionBtn: '清空当前 Session',
+      deleteSelectedSessionBtn: '删除整组 Session',
+      confirmDeleteSessionPrefix: '确认删除 ',
+      confirmDeleteSessionSuffix: ' 条',
+      deletingSessionBtn: '删除中...',
+      deleteRowAria: '删除此条活动记录',
+      sessionClearedMsgPrefix: '已成功清除 ',
+      sessionClearedMsgSuffix: ' 条 Session 测试记录',
+      sessionEmptyMsg: '数据库中未找到该 Session 的活动记录',
+      errDeleteSession: '无法删除该 Session 的活动记录',
     },
     preSignChecklist: {
       eyebrow: 'Pre-Sign Ready Check',

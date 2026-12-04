@@ -29,10 +29,16 @@ import {
 } from '../types';
 import { trackUsageEvent } from '../services/analytics';
 import { useLanguage } from '../i18n/LanguageContext';
-import { TRANSLATIONS } from '../i18n/translations';
 import { LiveSplitProportionBar } from './LuxuryInfographics';
 import { renderSplitSheetPng } from '../utils/splitSheetImage';
 import { buildDeterministicSplitCheck } from '../utils/splitContractCheck';
+import {
+  clearSplitSheetDraft,
+  createInitialSplitSheet,
+  mapRoleAcrossLocales,
+  DEFAULT_NOTES_SET,
+  SmartSplitPresetId,
+} from '../utils/splitSheetDraft';
 import { PreSignChecklist } from './PreSignChecklist';
 
 interface UploadedFileInfo {
@@ -43,6 +49,11 @@ interface UploadedFileInfo {
 }
 
 interface SplitSheetGeneratorProps {
+  data?: SplitSheetData;
+  onDataChange?: React.Dispatch<React.SetStateAction<SplitSheetData>>;
+  activeSmartPreset?: SmartSplitPresetId | null;
+  onActiveSmartPresetChange?: React.Dispatch<React.SetStateAction<SmartSplitPresetId | null>>;
+  onResetDraft?: () => void;
   onOpenGuide?: () => void;
   contractText?: string;
   onContractTextChange?: (text: string) => void;
@@ -96,59 +107,12 @@ function compactAnalysisForSplitPayload(analysis: ContractAnalysis | null) {
   };
 }
 
-const DEFAULT_NOTES_SET = new Set([
-  TRANSLATIONS.th.splitSheet.defaultNotes,
-  TRANSLATIONS.en.splitSheet.defaultNotes,
-  TRANSLATIONS.zh.splitSheet.defaultNotes,
-]);
-
-function mapRoleAcrossLocales(currentRole: string, targetPresets: string[]): string {
-  const allPresetLists = [
-    TRANSLATIONS.th.splitSheet.rolePresets,
-    TRANSLATIONS.en.splitSheet.rolePresets,
-    TRANSLATIONS.zh.splitSheet.rolePresets,
-  ];
-  for (const list of allPresetLists) {
-    const idx = list.indexOf(currentRole);
-    if (idx !== -1 && targetPresets[idx]) {
-      return targetPresets[idx];
-    }
-  }
-  return targetPresets[0] || currentRole;
-}
-
-function createInitialSplitSheet(
-  rolePresets: string[],
-  defaultNotes: string
-): SplitSheetData {
-  return {
-    songTitle: '',
-    artistProject: '',
-    agreementDate: new Date().toISOString().split('T')[0],
-    isrc: '',
-    notes: defaultNotes,
-    collaborators: [
-      {
-        id: 'collab-1',
-        name: '',
-        role: rolePresets[0] || 'Vocalist',
-        contact: '',
-        publishingShare: 50,
-        masterShare: 50,
-      },
-      {
-        id: 'collab-2',
-        name: '',
-        role: rolePresets[1] || 'Producer/Beatmaker',
-        contact: '',
-        publishingShare: 50,
-        masterShare: 50,
-      },
-    ],
-  };
-}
-
 export const SplitSheetGenerator: React.FC<SplitSheetGeneratorProps> = ({
+  data: controlledData,
+  onDataChange,
+  activeSmartPreset: controlledSmartPreset,
+  onActiveSmartPresetChange,
+  onResetDraft,
   onOpenGuide,
   contractText = '',
   onContractTextChange,
@@ -181,12 +145,21 @@ export const SplitSheetGenerator: React.FC<SplitSheetGeneratorProps> = ({
     }
   };
 
-  const [data, setData] = useState<SplitSheetData>(() =>
+  const [uncontrolledData, setUncontrolledData] = useState<SplitSheetData>(() =>
     createInitialSplitSheet(s.rolePresets, s.defaultNotes)
   );
-  const [activeSmartPreset, setActiveSmartPreset] = useState<
-    'producer5050' | 'beatLease' | 'producerPoints' | 'threeWayCollab' | null
-  >(null);
+  const [uncontrolledSmartPreset, setUncontrolledSmartPreset] =
+    useState<SmartSplitPresetId | null>(null);
+
+  const isControlledData = Boolean(controlledData && onDataChange);
+  const data = controlledData ?? uncontrolledData;
+  const setData = onDataChange ?? setUncontrolledData;
+  const activeSmartPreset =
+    onActiveSmartPresetChange && controlledSmartPreset !== undefined
+      ? controlledSmartPreset
+      : uncontrolledSmartPreset;
+  const setActiveSmartPreset =
+    onActiveSmartPresetChange ?? setUncontrolledSmartPreset;
   const [copiedSummary, setCopiedSummary] = useState(false);
   const [logoLoadFailed, setLogoLoadFailed] = useState(false);
   const [isGeneratingOverview, setIsGeneratingOverview] = useState(false);
@@ -241,8 +214,9 @@ export const SplitSheetGenerator: React.FC<SplitSheetGeneratorProps> = ({
     }
   };
 
-  // Sync default roles & default notes smoothly when user switches language
+  // Sync default roles & default notes smoothly when used standalone (controlled mode syncs in App.tsx)
   useEffect(() => {
+    if (isControlledData) return;
     setData((prev) => ({
       ...prev,
       notes: DEFAULT_NOTES_SET.has(prev.notes) ? s.defaultNotes : prev.notes,
@@ -251,7 +225,7 @@ export const SplitSheetGenerator: React.FC<SplitSheetGeneratorProps> = ({
         role: mapRoleAcrossLocales(c.role, s.rolePresets),
       })),
     }));
-  }, [locale, s.defaultNotes, s.rolePresets]);
+  }, [isControlledData, locale, s.defaultNotes, s.rolePresets, setData]);
 
   const totalPublishing = data.collaborators.reduce(
     (sum, c) => sum + (Number.isFinite(c.publishingShare) ? c.publishingShare : 0),
@@ -364,8 +338,13 @@ export const SplitSheetGenerator: React.FC<SplitSheetGeneratorProps> = ({
   };
 
   const handleResetForm = () => {
-    setActiveSmartPreset(null);
-    setData(createInitialSplitSheet(s.rolePresets, s.defaultNotes));
+    if (onResetDraft) {
+      onResetDraft();
+    } else {
+      clearSplitSheetDraft();
+      setActiveSmartPreset(null);
+      setData(createInitialSplitSheet(s.rolePresets, s.defaultNotes));
+    }
     setOverviewImage(null);
     setContractCheckResult(null);
     setShowContractCheck(false);

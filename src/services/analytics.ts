@@ -1,7 +1,9 @@
 import {
   collection,
+  deleteDoc,
   doc,
   getDoc,
+  getDocs,
   limit,
   onSnapshot,
   orderBy,
@@ -9,6 +11,8 @@ import {
   serverTimestamp,
   setDoc,
   Timestamp,
+  where,
+  writeBatch,
 } from 'firebase/firestore';
 import firebaseConfig from '../../firebase-applet-config.json';
 import { db, handleFirestoreError, OperationType } from '../firebase';
@@ -41,12 +45,46 @@ declare global {
 }
 
 const SESSION_STORAGE_KEY = 'dg_analytics_session_id';
+const SELF_TRACKING_EXCLUDED_KEY = 'tdg_exclude_self_tracking_v1';
 const GA_CACHE_STORAGE_KEY = 'dg_ga_settings_cache_v1';
 const GA_CACHE_TTL_MS = 6 * 60 * 60 * 1000;
 const PAGE_VIEW_DEDUPE_MS = 120_000;
 const GA_ID_REGEX = /^G-[A-Z0-9]{6,20}$/;
 
 const recentPageViews = new Map<string, number>();
+
+export function isSelfTrackingExcluded(): boolean {
+  if (typeof window === 'undefined') return false;
+  try {
+    return window.localStorage.getItem(SELF_TRACKING_EXCLUDED_KEY) === '1';
+  } catch {
+    return false;
+  }
+}
+
+export function setSelfTrackingExcluded(excluded: boolean): boolean {
+  if (typeof window === 'undefined') return excluded;
+  try {
+    window.localStorage.setItem(SELF_TRACKING_EXCLUDED_KEY, excluded ? '1' : '0');
+  } catch {
+    // Ignore storage failures
+  }
+  return excluded;
+}
+
+export function ensureFounderSelfTrackingExcluded(): boolean {
+  if (typeof window === 'undefined') return true;
+  try {
+    const existing = window.localStorage.getItem(SELF_TRACKING_EXCLUDED_KEY);
+    if (existing === null) {
+      window.localStorage.setItem(SELF_TRACKING_EXCLUDED_KEY, '1');
+      return true;
+    }
+    return existing === '1';
+  } catch {
+    return true;
+  }
+}
 
 interface GaSettingsCacheEntry {
   gaMeasurementId: string;
@@ -95,6 +133,11 @@ function getOrCreateSessionId(): string {
   } catch {
     return `dg_${Date.now().toString(36)}_anon`;
   }
+}
+
+export function getCurrentSessionId(): string {
+  if (typeof window === 'undefined') return '';
+  return getOrCreateSessionId();
 }
 
 function getCalendarDateKey(): string {
@@ -210,6 +253,10 @@ export async function trackUsageEvent(
   page: TrackedPage,
   detail?: string
 ): Promise<void> {
+  if (isSelfTrackingExcluded()) {
+    return;
+  }
+
   const cleanDetail = detail ? detail.trim().slice(0, 120) : '';
 
   if (eventType === 'page_view') {
@@ -348,5 +395,58 @@ export async function saveGaMeasurementId(rawId: string): Promise<string> {
     return cleanId;
   } catch (err) {
     handleFirestoreError(err, OperationType.WRITE, path);
+  }
+}
+
+export async function deleteAnalyticsEventById(eventId: string): Promise<void> {
+  const cleanId = eventId.trim();
+  if (!cleanId) return;
+  const path = `analytics_events/${cleanId}`;
+  try {
+    await deleteDoc(doc(db, 'analytics_events', cleanId));
+  } catch (err) {
+    handleFirestoreError(err, OperationType.DELETE, path);
+  }
+}
+
+export async function deleteAnalyticsEventsBySession(
+  sessionId: string
+): Promise<{ deletedCount: number }> {
+  const cleanSessionId = sessionId.trim();
+  if (!cleanSessionId) {
+    return { deletedCount: 0 };
+  }
+
+  const path = 'analytics_events';
+  let deletedCount = 0;
+
+  try {
+    // Delete in bounded batches (single-field equality requires no composite index)
+    for (let round = 0; round < 10; round++) {
+      const q = query(
+        collection(db, path),
+        where('sessionId', '==', cleanSessionId),
+        limit(450)
+      );
+      const snap = await getDocs(q);
+      if (snap.empty) {
+        break;
+      }
+
+      const batch = writeBatch(db);
+      for (const docSnap of snap.docs) {
+        batch.delete(docSnap.ref);
+      }
+      await batch.commit();
+      deletedCount += snap.size;
+
+      if (snap.size < 450) {
+        break;
+      }
+    }
+
+    return { deletedCount };
+  } catch (err) {
+    handleFirestoreError(err, OperationType.DELETE, path);
   }
 }

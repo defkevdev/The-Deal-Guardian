@@ -11,7 +11,7 @@ export interface BuildClauseCounterOfferParams {
   locale: Locale;
 }
 
-function findMatchingStrategy(
+export function findMatchingStrategy(
   clauseTitle: string,
   clauseReference: string,
   explanation: string,
@@ -41,10 +41,19 @@ function findMatchingStrategy(
   return bestScore > 0 ? bestItem : undefined;
 }
 
+const IGNORED_VALUES = new Set([
+  '-',
+  '—',
+  'n/a',
+  'ไม่ระบุข้อสัญญา',
+  'clause not specified',
+  '未注明具体条款',
+]);
+
 function cleanField(value?: string): string {
   if (typeof value !== 'string') return '';
   const trimmed = value.trim();
-  if (!trimmed || trimmed === '-' || trimmed === '—' || trimmed === 'N/A') return '';
+  if (!trimmed || IGNORED_VALUES.has(trimmed.toLowerCase())) return '';
   return trimmed;
 }
 
@@ -89,21 +98,21 @@ export function buildClauseCounterOffer({
     const header = cleanTitle
       ? `Regarding "${displayTitle}"${refSuffix}:`
       : cleanRef
-      ? `Regarding clause ${cleanRef}:`
+      ? `Regarding ${cleanRef}:`
       : `Regarding ${displayTitle}:`;
 
     if (tone === 'compromise') {
       const reasonSentence = cleanExplanation
-        ? `Because this clause currently creates asymmetric risk (${cleanExplanation}), could we adjust it with clearer boundaries, mutual approval, and a reasonable fixed cap or timeframe?`
-        : `Because this clause currently creates asymmetric risk for the creator, could we adjust it with clearer boundaries, mutual written approval, and a reasonable fixed cap or timeframe?`;
+        ? `Because the current wording leaves too much open-ended risk (${cleanExplanation}), could we adjust it with clearer boundaries, mutual written approval, and a reasonable fixed timeframe?`
+        : `Because the current wording leaves too much open-ended risk on my side, could we adjust it with clearer boundaries, mutual written approval, and a reasonable fixed timeframe?`;
 
       return [
         header,
-        `We appreciate the overall structure of the agreement and would like to propose a balanced middle-ground adjustment here.`,
+        `I appreciate the overall direction of this agreement and would like to suggest a balanced middle-ground tweak here.`,
         strategyLine
-          ? `Specifically, we suggest revising this clause to: ${strategyLine}`
+          ? `Specifically, I suggest updating this clause to: ${strategyLine}`
           : reasonSentence,
-        `This keeps the partnership smooth for both teams while giving us baseline clarity before signing.`,
+        `That keeps everything moving smoothly while giving both sides clear expectations before signing.`,
       ].join('\n\n');
     }
 
@@ -111,27 +120,27 @@ export function buildClauseCounterOffer({
       const impactClause = cleanImpact ? ` (${cleanImpact})` : '';
       return [
         header,
-        `As currently drafted, we cannot sign this provision as-is due to significant rights/financial exposure${impactClause}.`,
+        `As currently written, I cannot sign off on this clause as-is because it creates serious exposure for my rights and income${impactClause}.`,
         strategyLine
-          ? `To proceed, this clause must be amended to reflect standard artist protections: ${strategyLine}`
-          : `We require removing perpetual or unilateral obligations here and replacing them with explicit written-consent requirements, transparent accounting, and clearly capped terms.`,
-        `Please send over revised wording reflecting this protection so we can finalize the agreement.`,
+          ? `To move forward, I need this section revised to: ${strategyLine}`
+          : `I need perpetual or unilateral terms removed here and replaced with mutual written consent, transparent accounting, and clearly capped limits.`,
+        `Please send over an updated draft with this revision so I can review and move ahead.`,
       ].join('\n\n');
     }
 
     const mpHeader = cleanTitle
       ? `Regarding "${displayTitle}"${refSuffix} — Master & Publishing Revision:`
       : cleanRef
-      ? `Regarding clause ${cleanRef} — Master & Publishing Revision:`
+      ? `Regarding ${cleanRef} — Master & Publishing Revision:`
       : `Master & Publishing Revision:`;
 
     return [
       mpHeader,
-      `Before signing, we need to clarify and rebalance Master Recording and Publishing ownership splits in this section.`,
+      `Before signing, I need to clarify and rebalance the Master Recording and Publishing ownership splits in this section.`,
       strategyLine
-        ? `Proposed structure: ${strategyLine}`
-        : `All underlying Publishing (lyrics & melody) should remain 100% with the creators/writers unless separately agreed in a written Split Sheet, and any Master license should be time-limited (e.g., 5–7 years with reversion) or reflect a fair 50/50 net-receipts split rather than a perpetual buyout.`,
-      `Please update the Master & Publishing schedule to match our agreed Split Sheet prior to execution.`,
+        ? `Here is the structure I propose: ${strategyLine}`
+        : `Underlying Publishing (lyrics and melody) should stay 100% with the songwriters unless separately agreed in a signed Split Sheet, and any Master rights should be time-limited (for example, 5–7 years with reversion) or structured as a fair 50/50 net-receipts split rather than a perpetual buyout.`,
+      `Please update the Master & Publishing terms in the agreement to match our agreed Split Sheet before execution.`,
     ].join('\n\n');
   }
 
@@ -139,21 +148,21 @@ export function buildClauseCounterOffer({
     const header = cleanTitle
       ? `关于“${displayTitle}”${refSuffix}：`
       : cleanRef
-      ? `关于条款（${cleanRef}）：`
+      ? `关于${cleanRef}：`
       : `关于${displayTitle}：`;
 
     if (tone === 'compromise') {
       const reasonSentence = cleanExplanation
-        ? `由于现行表述可能带来不对等风险（${cleanExplanation}），建议补充更明确的权限边界、双方书面确认机制以及合理的期限/上限。`
-        : `由于现行表述可能对创作者权益带来不对等风险，建议补充更明确的权限边界、双方书面确认机制以及合理的期限与保护上限。`;
+        ? `由于目前表述对创作者的风险边界不够清晰（${cleanExplanation}），希望能补充双方书面确认机制以及明确的期限或上限。`
+        : `由于目前表述对创作者的风险边界不够清晰，希望能补充双方书面确认机制以及明确的期限与上限。`;
 
       return [
         header,
-        `我们非常认可双方合作的整体框架，希望就该条款提出一个兼顾双方利益的折中修改方案。`,
+        `我很认可这次合作的整体方向，希望就这一条提出一个兼顾双方利益的折中调整方案。`,
         strategyLine
-          ? `具体建议将该条款调整为：${strategyLine}`
+          ? `具体建议将该条款微调为：${strategyLine}`
           : reasonSentence,
-        `这样既能保障贵方推进项目，也能让我们安心签署合作协议。`,
+        `这样既不影响合作推进，也能让双方在签署前都更安心。`,
       ].join('\n\n');
     }
 
@@ -161,27 +170,27 @@ export function buildClauseCounterOffer({
       const impactClause = cleanImpact ? `（${cleanImpact}）` : '';
       return [
         header,
-        `按当前文本条款，该项会对创作者权益造成较大风险${impactClause}，我们暂无法按原样签署。`,
+        `按目前的文本表述，这一条会直接影响我的核心版权与实际收益${impactClause}，暂时无法按原条款签署。`,
         strategyLine
-          ? `为保障底线权益，需将该条款明确修改为：${strategyLine}`
-          : `我们要求删除其中的永久授权、单方面决定或隐性扣费表述，改为需事先书面同意、结算透明且设有明确期限与保护上限的条款。`,
-        `请协助提供修订后的正式条款文本，以便我们继续推进签约流程。`,
+          ? `为了能够顺利签约，麻烦将该条款修改为：${strategyLine}`
+          : `我需要删去其中的永久买断、单方面决定或模糊扣费表述，改为需双方书面同意、结算透明且设有明确期限与责任上限的条款。`,
+        `麻烦协助调整后发送新版文本过来，我确认无误后即可继续签约流程。`,
       ].join('\n\n');
     }
 
     const mpHeader = cleanTitle
-      ? `关于“${displayTitle}”${refSuffix}—— Master 与 Publishing 比例修改建议：`
+      ? `关于“${displayTitle}”${refSuffix}—— Master 与 Publishing 比例建议：`
       : cleanRef
-      ? `关于条款（${cleanRef}）—— Master 与 Publishing 比例修改建议：`
-      : `关于 Master 与 Publishing 比例修改建议：`;
+      ? `关于${cleanRef}—— Master 与 Publishing 比例建议：`
+      : `关于 Master 与 Publishing 比例建议：`;
 
     return [
       mpHeader,
-      `在正式签署前，我们需要重新明确本条款中关于录音母带 (Master) 与词曲版权 (Publishing) 的归属与分成比例。`,
+      `在正式签署前，我希望先明确并调整本条款中关于录音母带 (Master) 与词曲版权 (Publishing) 的归属与分成比例。`,
       strategyLine
-        ? `建议调整为：${strategyLine}`
-        : `词曲版权 (Publishing) 原则上应 100% 保留给词曲创作者本人（除非另有书面协议）；录音母带 (Master) 若非永久买断，建议改为限时授权（例如 5–7 年后归还版权）或按净收益 50/50 公平分配。`,
-      `请将该条款中的 Master 与 Publishing 权益说明同步修改为与双方确认的 Split Sheet 一致。`,
+        ? `我方建议调整为：${strategyLine}`
+        : `词曲版权 (Publishing) 原则上应 100% 保留给词曲作者（除非另有书面协议）；录音母带 (Master) 建议避免永久买断，改为限时授权（例如 5–7 年后归还）或按净收益 50/50 公平分配。`,
+      `请将该条款中的 Master 与 Publishing 比例同步修改为与确认版 Split Sheet 一致。`,
     ].join('\n\n');
   }
 
@@ -194,16 +203,16 @@ export function buildClauseCounterOffer({
 
   if (tone === 'compromise') {
     const reasonSentence = cleanExplanation
-      ? `เนื่องจากเงื่อนไขเดิมมีความเสี่ยงค่อนข้างสูงต่อฝั่งศิลปิน (${cleanExplanation}) จึงขอปรับให้มีกรอบระยะเวลาชัดเจนและขอความยินยอมร่วมกันเป็นลายลักษณ์อักษรแทนครับ/ค่ะ`
-      : `เนื่องจากเงื่อนไขเดิมอาจสร้างความเสี่ยงต่อฝั่งศิลปินโดยไม่จำเป็น จึงขอปรับให้มีกรอบระยะเวลาชัดเจนและขอความยินยอมร่วมกันเป็นลายลักษณ์อักษรแทนครับ/ค่ะ`;
+      ? `เนื่องจากข้อความเดิมยังเปิดช่องให้ฝั่งศิลปินรับความเสี่ยงค่อนข้างมาก (${cleanExplanation}) เลยอยากขอปรับให้มีขอบเขตเวลาชัดเจนและตกลงร่วมกันเป็นลายลักษณ์อักษรแทนครับ/ค่ะ`
+      : `เนื่องจากข้อความเดิมยังเปิดช่องให้ฝั่งศิลปินรับความเสี่ยงมากเกินจำเป็น เลยอยากขอปรับให้มีกรอบเวลาชัดเจนและขอความยินยอมร่วมกันเป็นลายลักษณ์อักษรแทนครับ/ค่ะ`;
 
     return [
       header,
-      `ทางเรายินดีร่วมงานกับทางทีมครับ/ค่ะ แต่ขอเสนอปรับเงื่อนไขในข้อนี้แบบพบกันครึ่งทางเพื่อให้ทั้งสองฝ่ายทำงานร่วมกันได้อย่างสบายใจ`,
+      `ยินดีมากๆ ที่จะได้ร่วมงานกันครับ/ค่ะ แต่อยากขอปรับเงื่อนไขในข้อนี้แบบพบกันครึ่งทาง เพื่อให้ทั้งสองฝ่ายทำงานร่วมกันได้อย่างสบายใจ`,
       strategyLine
-        ? `ข้อเสนอปรับแก้: ${strategyLine}`
+        ? `ข้อเสนอที่อยากปรับคือ: ${strategyLine}`
         : reasonSentence,
-      `หากปรับข้อความตามแนวทางนี้ ทางเราพร้อมเดินหน้าเซ็นสัญญาต่อทันทีครับ/ค่ะ`,
+      `หากปรับตามแนวทางนี้ได้ ก็พร้อมเดินหน้าเซ็นสัญญาต่อทันทีครับ/ค่ะ`,
     ].join('\n\n');
   }
 
@@ -211,11 +220,11 @@ export function buildClauseCounterOffer({
     const impactClause = cleanImpact ? ` (${cleanImpact})` : '';
     return [
       header,
-      `ตามร่างสัญญาฉบับนี้ ทางเราไม่สามารถลงนามในข้อดังกล่าวตามข้อความเดิมได้ เนื่องจากกระทบต่อสิทธิ์และผลตอบแทนของศิลปินโดยตรง${impactClause}`,
+      `สำหรับข้อสัญญานี้ ยังไม่สามารถลงนามตามข้อความเดิมได้ครับ/ค่ะ เพราะกระทบต่อสิทธิ์และผลตอบแทนของผม/ฉันโดยตรง${impactClause}`,
       strategyLine
-        ? `จึงขอให้แก้ไขข้อสัญญานี้เป็น: ${strategyLine}`
-        : `ขอให้ตัดเงื่อนไขที่ผูกมัดตลอดกาล หรือการหักค่าใช้จ่าย/ตัดสิทธิ์ฝ่ายเดียวออกทั้งหมด และระบุให้ชัดเจนว่าต้องได้รับความยินยอมเป็นลายลักษณ์อักษรพร้อมกำหนดเพดานความรับผิดและระยะเวลาสิ้นสุดสัญญา`,
-      `รบกวนทางทีมส่งร่างที่ปรับแก้เงื่อนไขคุ้มครองสิทธิ์ส่วนนี้กลับมาให้ตรวจสอบก่อนลงนามครับ/ค่ะ`,
+        ? `รบกวนขอปรับข้อความในข้อนี้เป็น: ${strategyLine}`
+        : `ขอให้ตัดเงื่อนไขที่ผูกมัดตลอดกาล หรือการหักค่าใช้จ่ายและตัดสิทธิ์ฝ่ายเดียวออกทั้งหมด แล้วระบุให้ชัดเจนว่าต้องได้รับความยินยอมเป็นลายลักษณ์อักษร พร้อมกำหนดเพดานความรับผิดและวันสิ้นสุดสัญญาครับ/ค่ะ`,
+      `รบกวนช่วยปรับข้อความข้อนี้แล้วส่งร่างอัปเดตกลับมาให้ดูอีกครั้งนะครับ/คะ`,
     ].join('\n\n');
   }
 
@@ -227,10 +236,10 @@ export function buildClauseCounterOffer({
 
   return [
     mpHeader,
-    `ก่อนลงนามในสัญญา ทางเราขอเจรจาปรับแก้สัดส่วนความเป็นเจ้าของและส่วนแบ่งรายได้ฝั่ง Master และ Publishing ให้ชัดเจนและเป็นธรรมมากขึ้น`,
+    `ก่อนลงนาม อยากขอคุยปรับสัดส่วนความเป็นเจ้าของและส่วนแบ่งรายได้ฝั่ง Master และ Publishing ให้ชัดเจนและแฟร์กับทั้งสองฝ่ายมากขึ้นครับ/ค่ะ`,
     strategyLine
-      ? `แนวทางที่เสนอ: ${strategyLine}`
-      : `ขอเสนอให้สิทธิ์ Publishing (คำร้อง/ทำนอง) 100% ยังคงเป็นของผู้แต่งเพลงตามใบ Split Sheet ที่ตกลงกันไว้ ส่วนสิทธิ์ Master (ไฟล์เสียงบันทึก) ขอปรับจากการโอนสิทธิ์ตลอดกาลเป็นสัญญาอนุญาตใช้สิทธิ์แบบมีระยะเวลา (เช่น 5–7 ปีแล้วคืนสิทธิ์) หรือแบ่งรายได้สุทธิ 50/50 อย่างชัดเจน`,
-    `รบกวนปรับเงื่อนไข Master และ Publishing ในสัญญานี้ให้สอดคล้องกับ Split Sheet ที่ทีมงานตกลงร่วมกันครับ/ค่ะ`,
+      ? `แนวทางที่ขอเสนอคือ: ${strategyLine}`
+      : `ขอให้สิทธิ์ Publishing (คำร้อง/ทำนอง) 100% ยังคงเป็นของผู้แต่งเพลงตามใบ Split Sheet ที่ตกลงกันไว้ ส่วนสิทธิ์ Master (ไฟล์เสียงบันทึก) ขอปรับจากการโอนสิทธิ์ตลอดกาลเป็นสัญญาอนุญาตใช้สิทธิ์แบบมีระยะเวลา (เช่น 5–7 ปีแล้วคืนสิทธิ์) หรือแบ่งรายได้สุทธิ 50/50 อย่างชัดเจนครับ/ค่ะ`,
+    `รบกวนปรับเงื่อนไข Master และ Publishing ในสัญญานี้ให้ตรงกับใบ Split Sheet ที่คุยกันไว้ก่อนเซ็นสัญญาครับ/ค่ะ`,
   ].join('\n\n');
 }

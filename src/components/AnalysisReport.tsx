@@ -26,7 +26,7 @@ import { trackUsageEvent } from '../services/analytics';
 import { useLanguage } from '../i18n/LanguageContext';
 import type { TranslationBundle } from '../i18n/translations';
 import { FairnessGaugeGraphic, StudioPillarEmblem } from './LuxuryInfographics';
-import { buildClauseCounterOffer } from '../utils/counterOfferBuilder';
+import { buildClauseCounterOffer, findMatchingStrategy } from '../utils/counterOfferBuilder';
 import { renderVerdictCardPng, VerdictCardRatio } from '../utils/verdictCardImage';
 import { findHighlightedContractSegments } from '../utils/clauseHighlighter';
 import { PreSignChecklist } from './PreSignChecklist';
@@ -150,12 +150,22 @@ export const AnalysisReport: React.FC<AnalysisReportProps> = ({
   const eb = r.executiveBar;
   const sh = r.sourceHighlight;
   const [copiedEmail, setCopiedEmail] = useState(false);
+  const [draftSubject, setDraftSubject] = useState(analysis.negotiationDraft.subject);
+  const [draftBody, setDraftBody] = useState(analysis.negotiationDraft.body);
   const [clauseStates, setClauseStates] = useState<Record<string, ClauseCounterState>>({});
   const [localCheckedIds, setLocalCheckedIds] = useState<string[]>([]);
   const [showExecutiveBar, setShowExecutiveBar] = useState(false);
   const [headerOffsetTop, setHeaderOffsetTop] = useState(68);
   const [activeSourceClause, setActiveSourceClause] =
     useState<ActiveSourceClauseState | null>(null);
+
+  useEffect(() => {
+    setDraftSubject(analysis.negotiationDraft.subject);
+    setDraftBody(analysis.negotiationDraft.body);
+    setCopiedEmail(false);
+    setClauseStates({});
+    setActiveSourceClause(null);
+  }, [analysis]);
 
   const [isVerdictModalOpen, setIsVerdictModalOpen] = useState(false);
   const [verdictRatio, setVerdictRatio] = useState<VerdictCardRatio>('portrait');
@@ -542,7 +552,15 @@ export const AnalysisReport: React.FC<AnalysisReportProps> = ({
     explanation: string,
     impact?: string
   ) => {
-    const cacheKey = `${locale}:${tone}:${key}:${clauseTitle}`;
+    const matchedStrategy = findMatchingStrategy(
+      clauseTitle,
+      clauseReference,
+      explanation,
+      analysis.counterOfferStrategy
+    );
+    const strategyHint = matchedStrategy?.recommendedCounter?.trim() || '';
+
+    const cacheKey = `${locale}:${tone}:${key}:${clauseTitle}:${strategyHint}`;
     const cachedMessage = refineCacheRef.current.get(cacheKey);
     if (cachedMessage) {
       setClauseStates((prev) => {
@@ -585,6 +603,7 @@ export const AnalysisReport: React.FC<AnalysisReportProps> = ({
           clauseReference,
           explanation,
           impact,
+          strategyHint: strategyHint || undefined,
           tone,
           language: locale,
         }),
@@ -831,7 +850,11 @@ export const AnalysisReport: React.FC<AnalysisReportProps> = ({
     );
   };
 
-  const fullEmailText = `Subject: ${analysis.negotiationDraft.subject}\n\n${analysis.negotiationDraft.body}`;
+  const isDraftModified =
+    draftSubject !== analysis.negotiationDraft.subject ||
+    draftBody !== analysis.negotiationDraft.body;
+
+  const fullEmailText = `Subject: ${draftSubject}\n\n${draftBody}`;
 
   const handleCopyEmail = async () => {
     try {
@@ -1352,40 +1375,79 @@ export const AnalysisReport: React.FC<AnalysisReportProps> = ({
             </div>
           </div>
 
-          <button
-            type="button"
-            onClick={handleCopyEmail}
-            className={`studio-cta inline-flex items-center gap-2 rounded-lg px-4 py-2.5 text-sm font-bold focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#D4AF37] whitespace-nowrap shrink-0 ${
-              copiedEmail
-                ? 'bg-emerald-500 text-zinc-950'
-                : 'bg-[#D4AF37] text-zinc-950 hover:bg-[#E5C158]'
-            }`}
-          >
-            {copiedEmail ? (
-              <>
-                <Check className="h-4 w-4" aria-hidden="true" />
-                <span>{r.copiedBtn}</span>
-              </>
-            ) : (
-              <>
-                <Copy className="h-4 w-4" aria-hidden="true" />
-                <span>{r.copyBtn}</span>
-              </>
+          <div className="flex flex-wrap items-center gap-2">
+            {isDraftModified && (
+              <button
+                type="button"
+                onClick={() => {
+                  setDraftSubject(analysis.negotiationDraft.subject);
+                  setDraftBody(analysis.negotiationDraft.body);
+                }}
+                className="studio-btn-secondary inline-flex items-center gap-1.5 rounded-lg border border-zinc-700 bg-zinc-900 px-3 py-2.5 text-xs font-medium text-zinc-200 hover:border-[#D4AF37]/60 hover:text-white focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#D4AF37] whitespace-nowrap shrink-0"
+              >
+                <RotateCcw className="h-3.5 w-3.5 text-[#D4AF37]" aria-hidden="true" />
+                <span>{r.resetDraftBtn}</span>
+              </button>
             )}
-          </button>
+
+            <button
+              type="button"
+              onClick={handleCopyEmail}
+              className={`studio-cta inline-flex items-center gap-2 rounded-lg px-4 py-2.5 text-sm font-bold focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#D4AF37] whitespace-nowrap shrink-0 ${
+                copiedEmail
+                  ? 'bg-emerald-500 text-zinc-950'
+                  : 'bg-[#D4AF37] text-zinc-950 hover:bg-[#E5C158]'
+              }`}
+            >
+              {copiedEmail ? (
+                <>
+                  <Check className="h-4 w-4" aria-hidden="true" />
+                  <span>{r.copiedBtn}</span>
+                </>
+              ) : (
+                <>
+                  <Copy className="h-4 w-4" aria-hidden="true" />
+                  <span>{r.copyBtn}</span>
+                </>
+              )}
+            </button>
+          </div>
         </div>
 
         <div className="mt-5 space-y-4">
-          <div className="rounded-lg border border-zinc-800 bg-[#09090B] px-4 py-3">
-            <span className="text-xs font-medium text-zinc-500">{r.subjectLabel} </span>
-            <span className="text-sm font-medium text-zinc-100">
-              {analysis.negotiationDraft.subject}
-            </span>
+          <div className="space-y-1.5">
+            <label
+              htmlFor="negotiation-draft-subject"
+              className="block text-xs font-medium text-zinc-400"
+            >
+              {r.subjectLabel}
+            </label>
+            <input
+              id="negotiation-draft-subject"
+              type="text"
+              value={draftSubject}
+              onChange={(e) => setDraftSubject(e.target.value)}
+              className="w-full rounded-lg border border-zinc-800 bg-[#09090B] px-4 py-3 text-sm font-medium text-zinc-100 focus:border-[#D4AF37] focus:outline-none focus:ring-1 focus:ring-[#D4AF37]"
+            />
           </div>
 
-          <pre className="whitespace-pre-wrap rounded-lg border border-zinc-800 bg-[#09090B] p-5 font-sans text-sm leading-relaxed text-zinc-200">
-            {analysis.negotiationDraft.body}
-          </pre>
+          <div className="space-y-1.5">
+            <label
+              htmlFor="negotiation-draft-body"
+              className="block text-xs font-medium text-zinc-400"
+            >
+              {r.bodyLabel}
+            </label>
+            <textarea
+              id="negotiation-draft-body"
+              rows={9}
+              value={draftBody}
+              onChange={(e) => setDraftBody(e.target.value)}
+              className="w-full rounded-lg border border-zinc-800 bg-[#09090B] p-4 font-sans text-sm leading-relaxed text-zinc-200 focus:border-[#D4AF37] focus:outline-none focus:ring-1 focus:ring-[#D4AF37]"
+            />
+          </div>
+
+          <p className="text-[11px] text-zinc-500">{r.draftEditHint}</p>
         </div>
       </motion.div>
 

@@ -6,16 +6,24 @@ import {
   useReducedMotion,
   useScroll,
 } from 'motion/react';
-import { BookOpen, Instagram, Youtube, ExternalLink, Copy, Check, X, BarChart3, Globe, Scale, Loader2 } from 'lucide-react';
+import { BookOpen, Instagram, Youtube, ExternalLink, Copy, Check, X, Globe, Scale, Loader2 } from 'lucide-react';
 import { WelcomeScreen } from './components/WelcomeScreen';
 import type { GuideSection } from './components/HomePage';
 import { ErrorBoundary } from './components/ErrorBoundary';
 import { HelpChatbot } from './components/HelpChatbot';
 import { SupportDonationWidget } from './components/SupportDonationWidget';
-import { ContractAnalysis } from './types';
 import { bootstrapGoogleAnalytics, trackUsageEvent } from './services/analytics';
 import { LanguageProvider, useLanguage } from './i18n/LanguageContext';
 import type { Locale } from './i18n/translations';
+import { ContractAnalysis, SplitSheetData } from './types';
+import {
+  clearSplitSheetDraft,
+  createInitialSplitSheet,
+  loadSplitSheetDraft,
+  saveSplitSheetDraft,
+  SmartSplitPresetId,
+  syncSplitSheetToLocale,
+} from './utils/splitSheetDraft';
 import {
   clearAllVaultEntries,
   loadVaultEntries,
@@ -105,6 +113,30 @@ function AppContent() {
     }
     return [];
   });
+
+  const [splitSheetDraftInit] = useState(() => loadSplitSheetDraft(locale));
+  const [splitSheetData, setSplitSheetData] = useState<SplitSheetData>(
+    splitSheetDraftInit.data
+  );
+  const [activeSmartPreset, setActiveSmartPreset] = useState<SmartSplitPresetId | null>(
+    splitSheetDraftInit.activeSmartPreset
+  );
+
+  useEffect(() => {
+    setSplitSheetData((prev) => syncSplitSheetToLocale(prev, locale));
+  }, [locale]);
+
+  useEffect(() => {
+    saveSplitSheetDraft(splitSheetData, activeSmartPreset);
+  }, [splitSheetData, activeSmartPreset]);
+
+  const handleResetSplitSheetDraft = () => {
+    clearSplitSheetDraft();
+    setActiveSmartPreset(null);
+    setSplitSheetData(
+      createInitialSplitSheet(t.splitSheet.rolePresets, t.splitSheet.defaultNotes)
+    );
+  };
 
   const handleTogglePreSignItem = (id: string) => {
     setPreSignCheckedIds((prev) => {
@@ -435,6 +467,20 @@ function AppContent() {
 
               <button
                 type="button"
+                onClick={() =>
+                  goToGuideSection(activeTab === 'split-sheet' ? 'split-sheet' : 'scanner')
+                }
+                className="relative inline-flex items-center gap-1 py-1.5 text-zinc-300 transition-colors hover:text-[#D4AF37] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#D4AF37] whitespace-nowrap shrink-0"
+              >
+                <BookOpen
+                  className="h-4 w-4 shrink-0 translate-y-[0.5px] text-[#D4AF37]"
+                  aria-hidden="true"
+                />
+                <span>{t.nav.guide}</span>
+              </button>
+
+              <button
+                type="button"
                 onClick={() => goToTab('scanner')}
                 className={`relative py-1.5 transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#D4AF37] whitespace-nowrap shrink-0 ${
                   activeTab === 'scanner'
@@ -473,39 +519,14 @@ function AppContent() {
 
               <button
                 type="button"
-                onClick={() =>
-                  goToGuideSection(activeTab === 'split-sheet' ? 'split-sheet' : 'scanner')
-                }
-                className="group relative inline-flex items-center gap-1.5 py-1.5 text-zinc-300 transition-colors hover:text-[#D4AF37] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#D4AF37] whitespace-nowrap shrink-0"
-              >
-                <BookOpen
-                  className="h-4 w-4 text-[#D4AF37] transition-transform duration-150 group-hover:scale-110"
-                  aria-hidden="true"
-                />
-                <span>{t.nav.guide}</span>
-              </button>
-
-              <button
-                type="button"
                 onClick={() => goToTab('dashboard')}
-                className={`group relative inline-flex items-center gap-1.5 py-1.5 transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#D4AF37] whitespace-nowrap shrink-0 ${
+                className={`ml-auto lg:ml-4 rounded-lg border px-3 py-1.5 text-xs transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#D4AF37] whitespace-nowrap shrink-0 ${
                   activeTab === 'dashboard'
-                    ? 'text-white'
-                    : 'text-zinc-400 hover:text-zinc-200'
+                    ? 'border-[#D4AF37] bg-[#D4AF37] font-bold text-zinc-950'
+                    : 'border-[#D4AF37]/75 bg-[#15130D] font-semibold text-[#E5C158] hover:border-[#D4AF37] hover:bg-[#1E1A10] hover:text-white'
                 }`}
               >
-                <BarChart3
-                  className="h-4 w-4 text-[#D4AF37] transition-transform duration-150 group-hover:scale-110"
-                  aria-hidden="true"
-                />
                 <span>{t.nav.analytics}</span>
-                {activeTab === 'dashboard' && (
-                  <motion.span
-                    layoutId="nav-active-underline"
-                    transition={{ type: 'spring', stiffness: 500, damping: 38, mass: 0.7 }}
-                    className="pointer-events-none absolute inset-x-0 bottom-0 h-[2px] bg-[#D4AF37]"
-                  />
-                )}
               </button>
             </nav>
 
@@ -645,6 +666,11 @@ function AppContent() {
                   )
                 ) : activeTab === 'split-sheet' ? (
                   <SplitSheetGenerator
+                    data={splitSheetData}
+                    onDataChange={setSplitSheetData}
+                    activeSmartPreset={activeSmartPreset}
+                    onActiveSmartPresetChange={setActiveSmartPreset}
+                    onResetDraft={handleResetSplitSheetDraft}
                     onOpenGuide={() => goToGuideSection('split-sheet')}
                     contractText={contractText}
                     onContractTextChange={setContractText}
