@@ -59,6 +59,20 @@ export const HelpChatbot: React.FC<HelpChatbotProps> = ({
   const shouldReduceMotion = useReducedMotion();
   const scrollEndRef = useRef<HTMLDivElement>(null);
   const inputRef = useRef<HTMLTextAreaElement>(null);
+  const inFlightRef = useRef(false);
+  const abortControllerRef = useRef<AbortController | null>(null);
+  const focusTimerRef = useRef<number | null>(null);
+  const faqCacheRef = useRef<Map<string, string>>(new Map());
+  const mountedRef = useRef(true);
+
+  useEffect(() => {
+    mountedRef.current = true;
+    return () => {
+      mountedRef.current = false;
+      abortControllerRef.current?.abort();
+      if (focusTimerRef.current !== null) window.clearTimeout(focusTimerRef.current);
+    };
+  }, []);
 
   // Sync the welcome message language if the user switches languages before starting a chat
   useEffect(() => {
@@ -88,15 +102,17 @@ export const HelpChatbot: React.FC<HelpChatbotProps> = ({
 
   useEffect(() => {
     if (isOpen) {
-      window.setTimeout(() => {
+      if (focusTimerRef.current !== null) window.clearTimeout(focusTimerRef.current);
+      focusTimerRef.current = window.setTimeout(() => {
+        focusTimerRef.current = null;
         inputRef.current?.focus();
       }, 120);
     }
   }, [isOpen]);
 
   const sendMessage = async (rawText: string) => {
-    const trimmed = rawText.trim();
-    if (!trimmed || isLoading) return;
+    const trimmed = rawText.trim().slice(0, 800);
+    if (!trimmed || isLoading || inFlightRef.current) return;
 
     setErrorMessage(null);
     const userMsg: ChatMessage = {
@@ -108,14 +124,35 @@ export const HelpChatbot: React.FC<HelpChatbotProps> = ({
     const nextMessages = [...messages, userMsg];
     setMessages(nextMessages);
     setInput('');
-    setIsLoading(true);
 
     const historyPayload = nextMessages
       .filter((m) => m.id !== 'welcome' && m.id !== userMsg.id)
-      .slice(-10)
-      .map((m) => ({ role: m.role, text: m.text }));
+      .slice(-6)
+      .map((m) => ({ role: m.role, text: m.text.slice(0, 600) }));
 
+    const faqKey =
+      historyPayload.length === 0 ? `${locale}:${currentTab}:${trimmed.toLowerCase()}` : null;
+    if (faqKey) {
+      const cachedReply = faqCacheRef.current.get(faqKey);
+      if (cachedReply) {
+        setMessages((prev) => [
+          ...prev,
+          {
+            id: `m-${Date.now()}`,
+            role: 'model',
+            text: cachedReply,
+          },
+        ]);
+        return;
+      }
+    }
+
+    inFlightRef.current = true;
+    setIsLoading(true);
+
+    abortControllerRef.current?.abort();
     const controller = new AbortController();
+    abortControllerRef.current = controller;
     const timeoutId = window.setTimeout(() => controller.abort(), 30_000);
 
     try {
@@ -132,11 +169,21 @@ export const HelpChatbot: React.FC<HelpChatbotProps> = ({
       });
 
       const data = await response.json().catch(() => null);
+      if (!mountedRef.current) return;
+
       if (!response.ok || !data || typeof data.reply !== 'string') {
         const msg =
           data && typeof data.error === 'string' ? data.error : c.errGeneric;
         setErrorMessage(msg);
         return;
+      }
+
+      if (faqKey) {
+        if (faqCacheRef.current.size >= 20) {
+          const oldest = faqCacheRef.current.keys().next().value;
+          if (oldest) faqCacheRef.current.delete(oldest);
+        }
+        faqCacheRef.current.set(faqKey, data.reply);
       }
 
       setMessages((prev) => [
@@ -148,6 +195,7 @@ export const HelpChatbot: React.FC<HelpChatbotProps> = ({
         },
       ]);
     } catch (err: unknown) {
+      if (!mountedRef.current) return;
       if (err instanceof Error && err.name === 'AbortError') {
         setErrorMessage(c.errTimeout);
       } else {
@@ -155,11 +203,20 @@ export const HelpChatbot: React.FC<HelpChatbotProps> = ({
       }
     } finally {
       window.clearTimeout(timeoutId);
-      setIsLoading(false);
+      if (abortControllerRef.current === controller) {
+        abortControllerRef.current = null;
+      }
+      inFlightRef.current = false;
+      if (mountedRef.current) {
+        setIsLoading(false);
+      }
     }
   };
 
   const handleReset = () => {
+    abortControllerRef.current?.abort();
+    inFlightRef.current = false;
+    setIsLoading(false);
     setMessages([{ id: 'welcome', role: 'model', text: c.welcomeMessage }]);
     setErrorMessage(null);
     setInput('');

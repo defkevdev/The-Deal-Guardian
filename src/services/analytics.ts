@@ -41,7 +41,46 @@ declare global {
 }
 
 const SESSION_STORAGE_KEY = 'dg_analytics_session_id';
+const GA_CACHE_STORAGE_KEY = 'dg_ga_settings_cache_v1';
+const GA_CACHE_TTL_MS = 6 * 60 * 60 * 1000;
+const PAGE_VIEW_DEDUPE_MS = 120_000;
 const GA_ID_REGEX = /^G-[A-Z0-9]{6,20}$/;
+
+const recentPageViews = new Map<string, number>();
+
+interface GaSettingsCacheEntry {
+  gaMeasurementId: string;
+  cachedAt: number;
+}
+
+function readGaSettingsCache(): string | null {
+  try {
+    const raw = window.localStorage.getItem(GA_CACHE_STORAGE_KEY);
+    if (!raw) return null;
+    const parsed = JSON.parse(raw) as Partial<GaSettingsCacheEntry> | null;
+    if (!parsed || typeof parsed.cachedAt !== 'number' || typeof parsed.gaMeasurementId !== 'string') {
+      return null;
+    }
+    if (Date.now() - parsed.cachedAt > GA_CACHE_TTL_MS) {
+      return null;
+    }
+    return parsed.gaMeasurementId;
+  } catch {
+    return null;
+  }
+}
+
+function writeGaSettingsCache(gaMeasurementId: string): void {
+  try {
+    const payload: GaSettingsCacheEntry = {
+      gaMeasurementId,
+      cachedAt: Date.now(),
+    };
+    window.localStorage.setItem(GA_CACHE_STORAGE_KEY, JSON.stringify(payload));
+  } catch {
+    // Ignore storage quota errors
+  }
+}
 
 function getOrCreateSessionId(): string {
   try {
@@ -115,16 +154,27 @@ export async function bootstrapGoogleAnalytics(): Promise<string> {
     return configId;
   }
 
+  const cachedId = readGaSettingsCache();
+  if (cachedId !== null) {
+    if (isValidGaMeasurementId(cachedId)) {
+      initGoogleAnalytics(cachedId);
+    }
+    return cachedId;
+  }
+
   try {
     const snap = await getDoc(doc(db, 'settings', 'analytics'));
     if (snap.exists()) {
       const savedId = String(snap.data()?.gaMeasurementId || '')
         .trim()
         .toUpperCase();
+      writeGaSettingsCache(isValidGaMeasurementId(savedId) ? savedId : '');
       if (isValidGaMeasurementId(savedId)) {
         initGoogleAnalytics(savedId);
         return savedId;
       }
+    } else {
+      writeGaSettingsCache('');
     }
   } catch {
     // Non-blocking if settings document does not exist yet
@@ -160,14 +210,31 @@ export async function trackUsageEvent(
   page: TrackedPage,
   detail?: string
 ): Promise<void> {
-  dispatchGtagEvent(eventType, page, detail);
+  const cleanDetail = detail ? detail.trim().slice(0, 120) : '';
+
+  if (eventType === 'page_view') {
+    const dedupeKey = `${page}:${cleanDetail}`;
+    const now = Date.now();
+    const lastTrackedAt = recentPageViews.get(dedupeKey);
+    if (typeof lastTrackedAt === 'number' && now - lastTrackedAt < PAGE_VIEW_DEDUPE_MS) {
+      return;
+    }
+    recentPageViews.set(dedupeKey, now);
+    if (recentPageViews.size > 32) {
+      const oldestKey = recentPageViews.keys().next().value;
+      if (oldestKey !== undefined) {
+        recentPageViews.delete(oldestKey);
+      }
+    }
+  }
+
+  dispatchGtagEvent(eventType, page, cleanDetail || undefined);
 
   const eventId = `evt_${Date.now().toString(36)}_${Math.random()
     .toString(36)
     .slice(2, 9)}`;
   const sessionId = getOrCreateSessionId();
   const dateKey = getCalendarDateKey();
-  const cleanDetail = detail ? detail.trim().slice(0, 120) : '';
 
   const payload: Record<string, unknown> = {
     eventType,
@@ -191,13 +258,15 @@ export async function trackUsageEvent(
 
 export function subscribeToAnalyticsEvents(
   onUpdate: (events: StoredAnalyticsEvent[]) => void,
-  onError: (error: Error) => void
+  onError: (error: Error) => void,
+  maxResults = 350
 ): () => void {
   const path = 'analytics_events';
+  const boundedLimit = Math.max(50, Math.min(1000, Math.floor(maxResults)));
   const q = query(
     collection(db, path),
     orderBy('createdAt', 'desc'),
-    limit(2000)
+    limit(boundedLimit)
   );
 
   return onSnapshot(
@@ -235,12 +304,24 @@ export function subscribeToAnalyticsEvents(
   );
 }
 
-export async function fetchAnalyticsSettings(): Promise<string> {
+export async function fetchAnalyticsSettings(forceRefresh = false): Promise<string> {
+  if (!forceRefresh) {
+    const cached = readGaSettingsCache();
+    if (cached !== null) {
+      return cached;
+    }
+  }
+
   const path = 'settings/analytics';
   try {
     const snap = await getDoc(doc(db, 'settings', 'analytics'));
-    if (!snap.exists()) return '';
-    return String(snap.data()?.gaMeasurementId || '').trim();
+    if (!snap.exists()) {
+      writeGaSettingsCache('');
+      return '';
+    }
+    const saved = String(snap.data()?.gaMeasurementId || '').trim().toUpperCase();
+    writeGaSettingsCache(isValidGaMeasurementId(saved) ? saved : '');
+    return saved;
   } catch (err) {
     handleFirestoreError(err, OperationType.GET, path);
   }
@@ -260,6 +341,7 @@ export async function saveGaMeasurementId(rawId: string): Promise<string> {
       gaMeasurementId: cleanId,
       updatedAt: serverTimestamp(),
     });
+    writeGaSettingsCache(cleanId);
     if (cleanId) {
       initGoogleAnalytics(cleanId);
     }

@@ -1,5 +1,6 @@
 import 'dotenv/config';
 import express from 'express';
+import crypto from 'crypto';
 import fs from 'fs';
 import path from 'path';
 import { fileURLToPath } from 'url';
@@ -7,6 +8,108 @@ import { GoogleGenAI, Type } from '@google/genai';
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
+
+const MAX_ANALYZE_TEXT_CHARS = 28_000;
+const MAX_ANALYZE_FILE_BASE64_CHARS = 20_500_000;
+const MAX_CHAT_HISTORY_MESSAGES = 6;
+const MAX_CHAT_HISTORY_CHARS = 600;
+const MAX_COUNTER_FIELD_CHARS = 800;
+const MAX_SPLIT_TEXT_CHARS = 16_000;
+const CACHE_TTL_MS = 30 * 60 * 1000;
+const CACHE_MAX_ENTRIES = 120;
+
+interface CacheEntry<T> {
+  value: T;
+  expiresAt: number;
+}
+
+class BoundedTtlCache<T> {
+  private store = new Map<string, CacheEntry<T>>();
+  private readonly maxEntries: number;
+  private readonly ttlMs: number;
+
+  constructor(maxEntries = CACHE_MAX_ENTRIES, ttlMs = CACHE_TTL_MS) {
+    this.maxEntries = maxEntries;
+    this.ttlMs = ttlMs;
+  }
+
+  get(key: string): T | undefined {
+    const entry = this.store.get(key);
+    if (!entry) return undefined;
+    if (Date.now() > entry.expiresAt) {
+      this.store.delete(key);
+      return undefined;
+    }
+    this.store.delete(key);
+    this.store.set(key, entry);
+    return entry.value;
+  }
+
+  set(key: string, value: T): void {
+    if (this.store.has(key)) {
+      this.store.delete(key);
+    } else if (this.store.size >= this.maxEntries) {
+      const oldestKey = this.store.keys().next().value;
+      if (oldestKey !== undefined) {
+        this.store.delete(oldestKey);
+      }
+    }
+    this.store.set(key, { value, expiresAt: Date.now() + this.ttlMs });
+  }
+}
+
+const serverResponseCache = new BoundedTtlCache<unknown>(CACHE_MAX_ENTRIES, CACHE_TTL_MS);
+const inFlightRequests = new Map<string, Promise<unknown>>();
+
+function sha256(input: string): string {
+  return crypto.createHash('sha256').update(input).digest('hex');
+}
+
+function clampContractText(raw: string, maxChars: number): string {
+  const trimmed = raw.trim();
+  if (trimmed.length <= maxChars) return trimmed;
+  const headLen = Math.floor(maxChars * 0.78);
+  const tailLen = maxChars - headLen - 64;
+  return `${trimmed.slice(0, headLen)}\n\n[...omitted middle section (${trimmed.length - headLen - Math.max(0, tailLen)} chars) for token efficiency...]\n\n${trimmed.slice(-Math.max(0, tailLen))}`;
+}
+
+async function runCoalescedCached<T>(
+  cacheKey: string,
+  allowCache: boolean,
+  producer: () => Promise<T>
+): Promise<{ data: T; cacheStatus: 'HIT' | 'COALESCED' | 'MISS' }> {
+  if (allowCache) {
+    const cached = serverResponseCache.get(cacheKey) as T | undefined;
+    if (cached !== undefined) {
+      return { data: cached, cacheStatus: 'HIT' };
+    }
+    const existingFlight = inFlightRequests.get(cacheKey) as Promise<T> | undefined;
+    if (existingFlight) {
+      const data = await existingFlight;
+      return { data, cacheStatus: 'COALESCED' };
+    }
+  }
+
+  const flight = producer()
+    .then((result) => {
+      if (allowCache) {
+        serverResponseCache.set(cacheKey, result);
+      }
+      return result;
+    })
+    .finally(() => {
+      if (allowCache) {
+        inFlightRequests.delete(cacheKey);
+      }
+    });
+
+  if (allowCache) {
+    inFlightRequests.set(cacheKey, flight);
+  }
+
+  const data = await flight;
+  return { data, cacheStatus: 'MISS' };
+}
 
 type AppLanguage = 'th' | 'en' | 'zh';
 
@@ -304,6 +407,7 @@ const API_ERROR_TEXT: Record<
     badJson: string;
     timeoutAnalyze: string;
     invalidKey: string;
+    paymentRequired: string;
     forbidden: string;
     modelNotFound: string;
     quota: string;
@@ -319,6 +423,7 @@ const API_ERROR_TEXT: Record<
     chatGeneric: string;
     counterEmpty: string;
     splitCheckMissing: string;
+    fileTooLarge: string;
   }
 > = {
   th: {
@@ -328,6 +433,7 @@ const API_ERROR_TEXT: Record<
     badJson: 'ผลลัพธ์จาก AI ไม่ใช่รูปแบบ JSON ที่ถูกต้อง กรุณาลองสแกนใหม่อีกครั้ง',
     timeoutAnalyze: 'การเชื่อมต่อ Gemini API ใช้เวลานานเกินกำหนด (Timeout 45 วินาที) กรุณาลองใหม่อีกครั้งหรือลดขนาดไฟล์ PDF',
     invalidKey: 'API Key ไม่ถูกต้อง หรือคำขอไม่สมบูรณ์ กรุณาตรวจสอบ GEMINI_API_KEY ใน Settings > Secrets',
+    paymentRequired: 'เครดิตการเรียกใช้งาน Gemini API แบบเติมเงินหมดลงชั่วคราว (402) กรุณาตรวจสอบ Billing / Prepayment ของโปรเจกต์',
     forbidden: 'ไม่มีสิทธิ์ใช้งานโมเดล กรุณาตรวจสอบ GEMINI_API_KEY ใน Settings > Secrets',
     modelNotFound: 'ไม่พบโมเดล AI หรือชื่อโมเดลไม่ถูกต้อง / ยังไม่รองรับการใช้งาน (404)',
     quota:
@@ -344,6 +450,7 @@ const API_ERROR_TEXT: Record<
     chatGeneric: 'เกิดข้อผิดพลาดในการเชื่อมต่อระบบผู้ช่วย กรุณาลองใหม่อีกครั้ง',
     counterEmpty: 'ไม่พบข้อมูลข้อสัญญาสำหรับสร้างข้อความแย้งกลับ',
     splitCheckMissing: 'กรุณาสแกนสัญญาหรือวางข้อความสัญญาอย่างน้อย 1 ช่องทางก่อนเปรียบเทียบกับ Split Sheet',
+    fileTooLarge: 'ขนาดไฟล์เกินกำหนด (สูงสุด 15 MB) กรุณาลดขนาดไฟล์ PDF แล้วลองใหม่อีกครั้ง',
   },
   en: {
     missingInput: 'Please upload a PDF contract or paste contract text before analyzing.',
@@ -352,6 +459,7 @@ const API_ERROR_TEXT: Record<
     badJson: 'The AI response was not valid JSON. Please try scanning again.',
     timeoutAnalyze: 'Analysis timed out after 45 seconds. Please try again or use a smaller PDF.',
     invalidKey: 'Invalid API key or malformed request. Please check GEMINI_API_KEY in Settings > Secrets.',
+    paymentRequired: 'Gemini API prepayment/billing credits are depleted (402). Please check project billing.',
     forbidden: 'Permission denied for the AI model. Please verify GEMINI_API_KEY in Settings > Secrets.',
     modelNotFound: 'AI model not found or invalid/unsupported model name (404).',
     quota:
@@ -368,6 +476,7 @@ const API_ERROR_TEXT: Record<
     chatGeneric: 'Unable to connect to the help assistant. Please try again.',
     counterEmpty: 'Missing clause details to generate a counter-offer.',
     splitCheckMissing: 'Please scan a contract or paste contract text before comparing against your Split Sheet.',
+    fileTooLarge: 'File exceeds the 15 MB limit. Please upload a smaller PDF.',
   },
   zh: {
     missingInput: '请先上传合约 PDF 文件或粘贴合约正文后再开始扫描。',
@@ -376,6 +485,7 @@ const API_ERROR_TEXT: Record<
     badJson: 'AI 返回的数据格式有误，请重新扫描尝试。',
     timeoutAnalyze: '连接 Gemini API 超时（超过 45 秒），请重试或减小 PDF 文件体积。',
     invalidKey: 'API Key 无效或请求参数有误，请检查 Settings > Secrets 中的 GEMINI_API_KEY。',
+    paymentRequired: 'Gemini API 预付费额度已用尽 (402)，请检查项目账单设置。',
     forbidden: '无权调用模型，请检查 Settings > Secrets 中的 GEMINI_API_KEY。',
     modelNotFound: '未找到指定的 AI 模型或模型名称无效/不受支持 (404)。',
     quota:
@@ -392,6 +502,7 @@ const API_ERROR_TEXT: Record<
     chatGeneric: '连接助手服务时出错，请重试。',
     counterEmpty: '缺少生成谈判反制文本所需的条款内容。',
     splitCheckMissing: '请先扫描合约或粘贴合约正文，再与分成表进行比对。',
+    fileTooLarge: '文件超出 15 MB 限制，请压缩 PDF 后重试。',
   },
 };
 
@@ -427,16 +538,43 @@ function appendApiErrorDetail(base: string, rawMessage: string, lang: AppLanguag
   return `${base} (${label}: ${cleaned})`;
 }
 
+function isPaymentOrPermanentError(err: unknown): boolean {
+  const { status, message } = extractApiErrorInfo(err);
+  if (status === 400 || status === 401 || status === 402 || status === 403 || status === 404) {
+    return true;
+  }
+  return /402|prepayment|credits?\s+are\s+depleted|billing|API_KEY_INVALID|INVALID_ARGUMENT|PERMISSION_DENIED|NOT_FOUND|is not found|not supported for generateContent/i.test(
+    message
+  );
+}
+
 function isRateLimitError(err: unknown): boolean {
+  if (isPaymentOrPermanentError(err)) return false;
   const { status, message } = extractApiErrorInfo(err);
   if (status === 429) return true;
   return /429|RESOURCE_EXHAUSTED|rate[\s_-]*limit|too many requests|quota/i.test(message);
 }
 
 function isServiceUnavailableError(err: unknown): boolean {
+  if (isPaymentOrPermanentError(err)) return false;
   const { status, message } = extractApiErrorInfo(err);
   if (status === 503) return true;
   return /503|UNAVAILABLE|overloaded|temporarily busy/i.test(message);
+}
+
+function isPaymentDepletedError(err: unknown): boolean {
+  const { status, message } = extractApiErrorInfo(err);
+  return status === 402 || /402|prepayment|credits?\s+are\s+depleted/i.test(message);
+}
+
+class HttpMappedError extends Error {
+  readonly httpStatus: number;
+
+  constructor(httpStatus: number, message: string) {
+    super(message);
+    this.httpStatus = httpStatus;
+    this.name = 'HttpMappedError';
+  }
 }
 
 async function waitBeforeRetry(ms: number, signal: AbortSignal): Promise<void> {
@@ -505,7 +643,7 @@ Real features of The Deal Guardian:
   4. **User Guide**: Jumps straight to step-by-step instructions and contract glossary tips.
   5. **Analytics**: Founder-only usage analytics, GA4 settings, and donation tracking.
   6. **Support / Donation (Bottom-left button)**: Lets supporters transfer via SCB Account 4058454859 and upload a transaction slip with donor name.
-  7. **Contact Us (Top-right)**: Direct founder Instagram link https://www.instagram.com/gothboikev/ (Kevin, Founder).
+  7. **Contact Us (Top-right)**: Direct founder Instagram link https://www.instagram.com/gothboikev/ (Kevin, Founder) and official YouTube channel https://www.youtube.com/@TDGapp.
 
 Basic Contract Glossary you can explain:
 - **Master Rights**: Ownership of the final sound recording (streaming, sales).
@@ -523,8 +661,6 @@ async function startServer() {
   app.use(express.json({ limit: '25mb' }));
 
   app.post('/api/analyze', async (req, res) => {
-    const controller = new AbortController();
-    const timeoutId = setTimeout(() => controller.abort(), 45_000);
     const lang = normalizeLanguage(req.body?.language);
     const errText = API_ERROR_TEXT[lang];
 
@@ -537,105 +673,128 @@ async function startServer() {
         return res.status(400).json({ error: errText.missingInput });
       }
 
+      if (hasFile && fileBase64.length > MAX_ANALYZE_FILE_BASE64_CHARS) {
+        return res.status(413).json({ error: errText.fileTooLarge });
+      }
+
       const ai = getGeminiClient();
       if (!ai) {
         return res.status(500).json({ error: errText.missingApiKey });
       }
 
-      const parts: Array<{ text: string } | { inlineData: { mimeType: string; data: string } }> = [];
+      const clampedText = hasText ? clampContractText(contractText, MAX_ANALYZE_TEXT_CHARS) : '';
+      const safeMime = typeof mimeType === 'string' && mimeType ? mimeType : 'application/pdf';
+      const cacheKey = sha256(
+        `analyze:${lang}:${clampedText}:${hasFile ? sha256(fileBase64) : ''}:${safeMime}`
+      );
 
-      if (hasFile) {
-        parts.push({
-          inlineData: {
-            mimeType: typeof mimeType === 'string' && mimeType ? mimeType : 'application/pdf',
-            data: fileBase64,
-          },
-        });
-      }
-
-      const guidance = LANGUAGE_OUTPUT_GUIDANCE[lang];
-      const promptLines = [
-        guidance.promptDirective,
-        fileName ? `Uploaded file name: ${fileName}` : '',
-        hasText ? `Contract text provided by user:\n---\n${contractText.trim()}\n---` : '',
-        `Output valid JSON matching the schema in ${guidance.name}, including VERDICT & SCORE, 3 Pillars, RED FLAGS, YELLOW FLAGS, COUNTER-OFFER STRATEGY, and a ready-to-send NEGOTIATION DRAFT email.`,
-      ].filter(Boolean);
-
-      parts.push({ text: promptLines.join('\n\n') });
-
-      const GEMINI_MODEL = 'gemini-3.5-flash-lite';
-
-      const runModel = async (modelName: string) => {
-        return ai.models.generateContent({
-          model: modelName,
-          contents: { parts },
-          config: {
-            systemInstruction: getAnalysisSystemInstruction(lang),
-            responseMimeType: 'application/json',
-            responseSchema: analysisResponseSchema,
-            abortSignal: controller.signal,
-          },
-        });
-      };
-
-      let response;
-      try {
-        response = await runModel(GEMINI_MODEL);
-      } catch (primaryErr: unknown) {
-        const shouldFallback =
-          (isRateLimitError(primaryErr) || isServiceUnavailableError(primaryErr)) &&
-          !controller.signal.aborted;
-        if (shouldFallback) {
-          console.warn(
-            `[/api/analyze] Primary model (${GEMINI_MODEL}) hit 429/503, automatically retrying once with backup model (${GEMINI_MODEL})...`
-          );
+      const { data: normalized, cacheStatus } = await runCoalescedCached(
+        cacheKey,
+        true,
+        async () => {
+          const controller = new AbortController();
+          const timeoutId = setTimeout(() => controller.abort(), 45_000);
           try {
-            await waitBeforeRetry(700, controller.signal);
-            response = await runModel(GEMINI_MODEL);
-          } catch (fallbackErr: unknown) {
-            if (fallbackErr instanceof Error && fallbackErr.name === 'AbortError') {
-              throw fallbackErr;
+            const parts: Array<{ text: string } | { inlineData: { mimeType: string; data: string } }> = [];
+
+            if (hasFile) {
+              parts.push({
+                inlineData: {
+                  mimeType: safeMime,
+                  data: fileBase64,
+                },
+              });
             }
-            const primaryInfo = extractApiErrorInfo(primaryErr);
-            const fallbackInfo = extractApiErrorInfo(fallbackErr);
-            console.warn(
-              `[/api/analyze] Backup retry (${GEMINI_MODEL}) also failed:`,
-              fallbackErr
-            );
-            const combinedMsg =
-              primaryInfo.message && primaryInfo.message !== fallbackInfo.message
-                ? `${GEMINI_MODEL} (primary): ${primaryInfo.message} | ${GEMINI_MODEL} (retry): ${fallbackInfo.message}`
-                : fallbackInfo.message || primaryInfo.message;
-            const enrichedErr = new Error(combinedMsg) as Error & { status?: number };
-            enrichedErr.status = fallbackInfo.status ?? primaryInfo.status;
-            throw enrichedErr;
+
+            const guidance = LANGUAGE_OUTPUT_GUIDANCE[lang];
+            const promptLines = [
+              guidance.promptDirective,
+              fileName ? `Uploaded file name: ${String(fileName).slice(0, 120)}` : '',
+              clampedText ? `Contract text provided by user:\n---\n${clampedText}\n---` : '',
+              `Output valid, concise JSON matching the schema in ${guidance.name}, including VERDICT & SCORE, 3 Pillars, RED FLAGS, YELLOW FLAGS, COUNTER-OFFER STRATEGY, and a ready-to-send NEGOTIATION DRAFT email. Keep wording crisp and non-repetitive.`,
+            ].filter(Boolean);
+
+            parts.push({ text: promptLines.join('\n\n') });
+
+            const GEMINI_MODEL = 'gemini-3.5-flash-lite';
+
+            const runModel = async (modelName: string) =>
+              ai.models.generateContent({
+                model: modelName,
+                contents: { parts },
+                config: {
+                  systemInstruction: getAnalysisSystemInstruction(lang),
+                  responseMimeType: 'application/json',
+                  responseSchema: analysisResponseSchema,
+                  maxOutputTokens: 3072,
+                  abortSignal: controller.signal,
+                },
+              });
+
+            let response;
+            try {
+              response = await runModel(GEMINI_MODEL);
+            } catch (primaryErr: unknown) {
+              const shouldRetry =
+                (isRateLimitError(primaryErr) || isServiceUnavailableError(primaryErr)) &&
+                !controller.signal.aborted;
+              if (shouldRetry) {
+                console.warn(
+                  `[/api/analyze] Primary model (${GEMINI_MODEL}) hit transient 429/503, retrying once...`
+                );
+                try {
+                  await waitBeforeRetry(700, controller.signal);
+                  response = await runModel(GEMINI_MODEL);
+                } catch (fallbackErr: unknown) {
+                  if (fallbackErr instanceof Error && fallbackErr.name === 'AbortError') {
+                    throw fallbackErr;
+                  }
+                  const primaryInfo = extractApiErrorInfo(primaryErr);
+                  const fallbackInfo = extractApiErrorInfo(fallbackErr);
+                  const combinedMsg =
+                    primaryInfo.message && primaryInfo.message !== fallbackInfo.message
+                      ? `${GEMINI_MODEL} (primary): ${primaryInfo.message} | ${GEMINI_MODEL} (retry): ${fallbackInfo.message}`
+                      : fallbackInfo.message || primaryInfo.message;
+                  const enrichedErr = new Error(combinedMsg) as Error & { status?: number };
+                  enrichedErr.status = fallbackInfo.status ?? primaryInfo.status;
+                  throw enrichedErr;
+                }
+              } else {
+                throw primaryErr;
+              }
+            }
+
+            const rawText = (response.text ?? '')
+              .trim()
+              .replace(/^```json\s*/i, '')
+              .replace(/^```\s*/i, '')
+              .replace(/```$/i, '')
+              .trim();
+
+            if (!rawText) {
+              throw new HttpMappedError(502, errText.emptyModel);
+            }
+
+            let parsed: unknown;
+            try {
+              parsed = JSON.parse(rawText);
+            } catch {
+              throw new HttpMappedError(502, errText.badJson);
+            }
+
+            return normalizeAnalysisPayload(parsed, lang);
+          } finally {
+            clearTimeout(timeoutId);
           }
-        } else {
-          throw primaryErr;
         }
-      }
+      );
 
-      const rawText = (response.text ?? '')
-        .trim()
-        .replace(/^```json\s*/i, '')
-        .replace(/^```\s*/i, '')
-        .replace(/```$/i, '')
-        .trim();
-
-      if (!rawText) {
-        return res.status(502).json({ error: errText.emptyModel });
-      }
-
-      let parsed: unknown;
-      try {
-        parsed = JSON.parse(rawText);
-      } catch {
-        return res.status(502).json({ error: errText.badJson });
-      }
-
-      const normalized = normalizeAnalysisPayload(parsed, lang);
+      res.setHeader('X-TDG-Cache', cacheStatus);
       return res.json(normalized);
     } catch (err: unknown) {
+      if (err instanceof HttpMappedError) {
+        return res.status(err.httpStatus).json({ error: err.message });
+      }
       const isAbort = err instanceof Error && err.name === 'AbortError';
       const { status: errStatus, message: rawMessage } = extractApiErrorInfo(err);
       console.error('[/api/analyze] Error:', err);
@@ -645,7 +804,11 @@ async function startServer() {
           .status(504)
           .json({ error: appendApiErrorDetail(errText.timeoutAnalyze, rawMessage, lang) });
       }
-
+      if (isPaymentDepletedError(err)) {
+        return res
+          .status(402)
+          .json({ error: appendApiErrorDetail(errText.paymentRequired, rawMessage, lang) });
+      }
       if (errStatus === 400 || /API_KEY_INVALID|INVALID_ARGUMENT/i.test(rawMessage)) {
         return res
           .status(400)
@@ -678,14 +841,10 @@ async function startServer() {
       return res.status(500).json({
         error: appendApiErrorDetail(errText.genericAnalyze, rawMessage, lang),
       });
-    } finally {
-      clearTimeout(timeoutId);
     }
   });
 
   app.post('/api/chat', async (req, res) => {
-    const controller = new AbortController();
-    const timeoutId = setTimeout(() => controller.abort(), 25_000);
     const lang = normalizeLanguage(req.body?.language);
     const errText = API_ERROR_TEXT[lang];
 
@@ -712,10 +871,11 @@ async function startServer() {
 
       const sanitizedHistory: Array<{ role: 'user' | 'model'; parts: Array<{ text: string }> }> = [];
       if (Array.isArray(history)) {
-        for (const item of history.slice(-10)) {
+        for (const item of history.slice(-MAX_CHAT_HISTORY_MESSAGES)) {
           if (!item || typeof item !== 'object') continue;
           const role = item.role === 'model' ? 'model' : item.role === 'user' ? 'user' : null;
-          const text = typeof item.text === 'string' ? item.text.trim().slice(0, 1500) : '';
+          const text =
+            typeof item.text === 'string' ? item.text.trim().slice(0, MAX_CHAT_HISTORY_CHARS) : '';
           if (role && text) {
             sanitizedHistory.push({ role, parts: [{ text }] });
           }
@@ -730,53 +890,73 @@ async function startServer() {
         dashboard: 'Analytics Dashboard',
       };
 
-      const contents = [
-        ...sanitizedHistory,
-        {
-          role: 'user' as const,
-          parts: [
-            {
-              text: `[Context: User is on "${tabLabelMap[safeTab] || 'Home'}" | Selected UI language: ${LANGUAGE_OUTPUT_GUIDANCE[lang].name}]\n\nUser question: ${cleanMessage}`,
-            },
-          ],
-        },
-      ];
+      const isSingleTurnFaq = sanitizedHistory.length === 0;
+      const cacheKey = sha256(`chat:${lang}:${safeTab}:${cleanMessage}`);
 
-      const GEMINI_MODEL = 'gemini-3.5-flash-lite';
+      const { data: result, cacheStatus } = await runCoalescedCached(
+        cacheKey,
+        isSingleTurnFaq,
+        async () => {
+          const controller = new AbortController();
+          const timeoutId = setTimeout(() => controller.abort(), 25_000);
+          try {
+            const contents = [
+              ...sanitizedHistory,
+              {
+                role: 'user' as const,
+                parts: [
+                  {
+                    text: `[Context: User is on "${tabLabelMap[safeTab] || 'Home'}" | Selected UI language: ${LANGUAGE_OUTPUT_GUIDANCE[lang].name}]\n\nUser question: ${cleanMessage}`,
+                  },
+                ],
+              },
+            ];
 
-      const runChatModel = async (modelName: string) => {
-        return ai.models.generateContent({
-          model: modelName,
-          contents,
-          config: {
-            systemInstruction: getHelpChatSystemInstruction(lang),
-            abortSignal: controller.signal,
-          },
-        });
-      };
+            const GEMINI_MODEL = 'gemini-3.5-flash-lite';
 
-      let response;
-      try {
-        response = await runChatModel(GEMINI_MODEL);
-      } catch (primaryErr: unknown) {
-        const isTransient =
-          (isRateLimitError(primaryErr) || isServiceUnavailableError(primaryErr)) &&
-          !controller.signal.aborted;
-        if (isTransient) {
-          await waitBeforeRetry(600, controller.signal);
-          response = await runChatModel(GEMINI_MODEL);
-        } else {
-          throw primaryErr;
+            const runChatModel = async (modelName: string) =>
+              ai.models.generateContent({
+                model: modelName,
+                contents,
+                config: {
+                  systemInstruction: getHelpChatSystemInstruction(lang),
+                  maxOutputTokens: 600,
+                  abortSignal: controller.signal,
+                },
+              });
+
+            let response;
+            try {
+              response = await runChatModel(GEMINI_MODEL);
+            } catch (primaryErr: unknown) {
+              const isTransient =
+                (isRateLimitError(primaryErr) || isServiceUnavailableError(primaryErr)) &&
+                !controller.signal.aborted;
+              if (isTransient) {
+                await waitBeforeRetry(600, controller.signal);
+                response = await runChatModel(GEMINI_MODEL);
+              } else {
+                throw primaryErr;
+              }
+            }
+
+            const reply = (response.text ?? '').trim();
+            if (!reply) {
+              throw new HttpMappedError(502, errText.chatEmptyReply);
+            }
+            return { reply };
+          } finally {
+            clearTimeout(timeoutId);
+          }
         }
-      }
+      );
 
-      const reply = (response.text ?? '').trim();
-      if (!reply) {
-        return res.status(502).json({ error: errText.chatEmptyReply });
-      }
-
-      return res.json({ reply });
+      res.setHeader('X-TDG-Cache', cacheStatus);
+      return res.json(result);
     } catch (err: unknown) {
+      if (err instanceof HttpMappedError) {
+        return res.status(err.httpStatus).json({ error: err.message });
+      }
       const isAbort = err instanceof Error && err.name === 'AbortError';
       const { status: errStatus, message: rawMessage } = extractApiErrorInfo(err);
       console.error('[/api/chat] Error:', err);
@@ -785,6 +965,11 @@ async function startServer() {
         return res
           .status(504)
           .json({ error: appendApiErrorDetail(errText.chatTimeout, rawMessage, lang) });
+      }
+      if (isPaymentDepletedError(err)) {
+        return res
+          .status(402)
+          .json({ error: appendApiErrorDetail(errText.paymentRequired, rawMessage, lang) });
       }
       if (errStatus === 400 || /API_KEY_INVALID|INVALID_ARGUMENT/i.test(rawMessage)) {
         return res
@@ -818,22 +1003,34 @@ async function startServer() {
       return res
         .status(500)
         .json({ error: appendApiErrorDetail(errText.chatGeneric, rawMessage, lang) });
-    } finally {
-      clearTimeout(timeoutId);
     }
   });
 
   app.post('/api/counter-offer', async (req, res) => {
-    const controller = new AbortController();
-    const timeoutId = setTimeout(() => controller.abort(), 25_000);
     const lang = normalizeLanguage(req.body?.language);
     const errText = API_ERROR_TEXT[lang];
 
     try {
       const { clauseTitle, clauseReference, explanation, impact, strategyHint, tone } =
         req.body ?? {};
-      const cleanTitle = typeof clauseTitle === 'string' ? clauseTitle.trim() : '';
-      const cleanExplanation = typeof explanation === 'string' ? explanation.trim() : '';
+      const cleanTitle =
+        typeof clauseTitle === 'string'
+          ? clauseTitle.trim().slice(0, MAX_COUNTER_FIELD_CHARS)
+          : '';
+      const cleanRef =
+        typeof clauseReference === 'string'
+          ? clauseReference.trim().slice(0, MAX_COUNTER_FIELD_CHARS)
+          : '';
+      const cleanExplanation =
+        typeof explanation === 'string'
+          ? explanation.trim().slice(0, MAX_COUNTER_FIELD_CHARS)
+          : '';
+      const cleanImpact =
+        typeof impact === 'string' ? impact.trim().slice(0, MAX_COUNTER_FIELD_CHARS) : '';
+      const cleanStrategyHint =
+        typeof strategyHint === 'string'
+          ? strategyHint.trim().slice(0, MAX_COUNTER_FIELD_CHARS)
+          : '';
 
       if (!cleanTitle && !cleanExplanation) {
         return res.status(400).json({ error: errText.counterEmpty });
@@ -855,54 +1052,73 @@ async function startServer() {
           'Tone: Focused specifically on Master Recording & Publishing rights/split revisions (preserving songwriter Publishing splits, limiting Master license term or converting buyout to fair revenue share).',
       };
 
-      const guidance = LANGUAGE_OUTPUT_GUIDANCE[lang];
-      const prompt = [
-        `Write a concise, ready-to-copy negotiation objection / counter-offer paragraph strictly in ${guidance.name}.`,
-        toneGuidance[safeTone],
-        `Clause Title: ${cleanTitle || '-'}`,
-        clauseReference ? `Clause Reference: ${String(clauseReference).trim()}` : '',
-        cleanExplanation ? `Why it is risky: ${cleanExplanation}` : '',
-        impact ? `Impact on creator: ${String(impact).trim()}` : '',
-        strategyHint ? `Existing strategy hint: ${String(strategyHint).trim()}` : '',
-        'Output ONLY the ready-to-send counter-offer message text (3-5 clear sentences max, no markdown headers or JSON).',
-      ]
-        .filter(Boolean)
-        .join('\n');
+      const cacheKey = sha256(
+        `counter:${lang}:${safeTone}:${cleanTitle}:${cleanRef}:${cleanExplanation}:${cleanImpact}:${cleanStrategyHint}`
+      );
 
-      const GEMINI_MODEL = 'gemini-3.5-flash-lite';
+      const { data: result, cacheStatus } = await runCoalescedCached(cacheKey, true, async () => {
+        const controller = new AbortController();
+        const timeoutId = setTimeout(() => controller.abort(), 25_000);
+        try {
+          const guidance = LANGUAGE_OUTPUT_GUIDANCE[lang];
+          const prompt = [
+            `Write a concise, ready-to-copy negotiation objection / counter-offer paragraph strictly in ${guidance.name}.`,
+            toneGuidance[safeTone],
+            `Clause Title: ${cleanTitle || '-'}`,
+            cleanRef ? `Clause Reference: ${cleanRef}` : '',
+            cleanExplanation ? `Why it is risky: ${cleanExplanation}` : '',
+            cleanImpact ? `Impact on creator: ${cleanImpact}` : '',
+            cleanStrategyHint ? `Existing strategy hint: ${cleanStrategyHint}` : '',
+            'Output ONLY the ready-to-send counter-offer message text (3-5 clear sentences max, no markdown headers or JSON).',
+          ]
+            .filter(Boolean)
+            .join('\n');
 
-      const runModel = async (modelName: string) =>
-        ai.models.generateContent({
-          model: modelName,
-          contents: prompt,
-          config: {
-            systemInstruction:
-              "You are 'The Deal Guardian', a sharp Music Business Deal Strategist writing copy-pasteable clause negotiation replies for artists.",
-            abortSignal: controller.signal,
-          },
-        });
+          const GEMINI_MODEL = 'gemini-3.5-flash-lite';
 
-      let response;
-      try {
-        response = await runModel(GEMINI_MODEL);
-      } catch (primaryErr: unknown) {
-        const isTransient =
-          (isRateLimitError(primaryErr) || isServiceUnavailableError(primaryErr)) &&
-          !controller.signal.aborted;
-        if (isTransient) {
-          await waitBeforeRetry(600, controller.signal);
-          response = await runModel(GEMINI_MODEL);
-        } else {
-          throw primaryErr;
+          const runModel = async (modelName: string) =>
+            ai.models.generateContent({
+              model: modelName,
+              contents: prompt,
+              config: {
+                systemInstruction:
+                  "You are 'The Deal Guardian', a sharp Music Business Deal Strategist writing copy-pasteable clause negotiation replies for artists.",
+                maxOutputTokens: 350,
+                abortSignal: controller.signal,
+              },
+            });
+
+          let response;
+          try {
+            response = await runModel(GEMINI_MODEL);
+          } catch (primaryErr: unknown) {
+            const isTransient =
+              (isRateLimitError(primaryErr) || isServiceUnavailableError(primaryErr)) &&
+              !controller.signal.aborted;
+            if (isTransient) {
+              await waitBeforeRetry(600, controller.signal);
+              response = await runModel(GEMINI_MODEL);
+            } else {
+              throw primaryErr;
+            }
+          }
+
+          const message = (response.text ?? '').trim();
+          if (!message) {
+            throw new HttpMappedError(502, errText.emptyModel);
+          }
+          return { message };
+        } finally {
+          clearTimeout(timeoutId);
         }
-      }
+      });
 
-      const message = (response.text ?? '').trim();
-      if (!message) {
-        return res.status(502).json({ error: errText.emptyModel });
-      }
-      return res.json({ message });
+      res.setHeader('X-TDG-Cache', cacheStatus);
+      return res.json(result);
     } catch (err: unknown) {
+      if (err instanceof HttpMappedError) {
+        return res.status(err.httpStatus).json({ error: err.message });
+      }
       const isAbort = err instanceof Error && err.name === 'AbortError';
       const { status: errStatus, message: rawMessage } = extractApiErrorInfo(err);
       console.error('[/api/counter-offer] Error:', err);
@@ -910,6 +1126,11 @@ async function startServer() {
         return res
           .status(504)
           .json({ error: appendApiErrorDetail(errText.chatTimeout, rawMessage, lang) });
+      }
+      if (isPaymentDepletedError(err)) {
+        return res
+          .status(402)
+          .json({ error: appendApiErrorDetail(errText.paymentRequired, rawMessage, lang) });
       }
       if (errStatus === 400 || /API_KEY_INVALID|INVALID_ARGUMENT/i.test(rawMessage)) {
         return res
@@ -942,8 +1163,6 @@ async function startServer() {
       return res
         .status(500)
         .json({ error: appendApiErrorDetail(errText.chatGeneric, rawMessage, lang) });
-    } finally {
-      clearTimeout(timeoutId);
     }
   });
 
@@ -980,8 +1199,6 @@ async function startServer() {
   };
 
   app.post('/api/check-split-contract', async (req, res) => {
-    const controller = new AbortController();
-    const timeoutId = setTimeout(() => controller.abort(), 35_000);
     const lang = normalizeLanguage(req.body?.language);
     const errText = API_ERROR_TEXT[lang];
 
@@ -997,120 +1214,167 @@ async function startServer() {
         return res.status(400).json({ error: errText.splitCheckMissing });
       }
 
+      if (hasFile && fileBase64.length > MAX_ANALYZE_FILE_BASE64_CHARS) {
+        return res.status(413).json({ error: errText.fileTooLarge });
+      }
+
       const ai = getGeminiClient();
       if (!ai) {
         return res.status(500).json({ error: errText.missingApiKey });
       }
 
-      const guidance = LANGUAGE_OUTPUT_GUIDANCE[lang];
-      const parts: Array<{ text: string } | { inlineData: { mimeType: string; data: string } }> = [];
-
-      if (hasFile && !hasText) {
-        parts.push({
-          inlineData: {
-            mimeType: typeof mimeType === 'string' && mimeType ? mimeType : 'application/pdf',
-            data: fileBase64,
-          },
-        });
-      }
-
-      const splitSummaryText = JSON.stringify(
-        {
-          songTitle: splitSheet?.songTitle || '',
-          artistProject: splitSheet?.artistProject || '',
-          totalPublishing,
-          totalMaster,
-          collaborators: Array.isArray(splitSheet?.collaborators)
-            ? splitSheet.collaborators.map((c: any) => ({
-                name: c?.name || '',
-                role: c?.role || '',
-                publishingShare: c?.publishingShare ?? 0,
-                masterShare: c?.masterShare ?? 0,
-              }))
-            : [],
-          notes: splitSheet?.notes || '',
-        },
-        null,
-        2
-      );
-
-      const promptLines = [
-        `Compare the user's Music Split Sheet percentages (Publishing % and Master %) and collaborator roles against the contract terms below. Output valid JSON strictly in ${guidance.name}.`,
-        `Split Sheet Data:\n${splitSummaryText}`,
-        hasText ? `Contract Text:\n---\n${contractText.trim()}\n---` : '',
-        hasAnalysis ? `Scanned Contract Analysis Summary:\n${JSON.stringify(analysis)}` : '',
-        'Check: (1) Whether Publishing % and Master % totals equal 100%, (2) Whether contract buyout / Work-for-Hire / In Perpetuity / label Master ownership conflicts with collaborator Master % or Publishing % shares, (3) Any producer/vocalist/writer royalty caps or deductions that contradict the Split Sheet, and provide concrete actionable recommendations.',
-      ].filter(Boolean);
-
-      parts.push({ text: promptLines.join('\n\n') });
-
-      const GEMINI_MODEL = 'gemini-3.5-flash-lite';
-
-      const runModel = async (modelName: string) =>
-        ai.models.generateContent({
-          model: modelName,
-          contents: { parts },
-          config: {
-            systemInstruction:
-              "You are 'The Deal Guardian'. Compare Music Split Sheets against recording/publishing/brand contracts to catch ownership and royalty conflicts.",
-            responseMimeType: 'application/json',
-            responseSchema: splitCheckSchema,
-            abortSignal: controller.signal,
-          },
-        });
-
-      let response;
-      try {
-        response = await runModel(GEMINI_MODEL);
-      } catch (primaryErr: unknown) {
-        const isTransient =
-          (isRateLimitError(primaryErr) || isServiceUnavailableError(primaryErr)) &&
-          !controller.signal.aborted;
-        if (isTransient) {
-          await waitBeforeRetry(600, controller.signal);
-          response = await runModel(GEMINI_MODEL);
-        } else {
-          throw primaryErr;
-        }
-      }
-
-      const rawText = (response.text ?? '')
-        .trim()
-        .replace(/^```json\s*/i, '')
-        .replace(/^```\s*/i, '')
-        .replace(/```$/i, '')
-        .trim();
-
-      if (!rawText) {
-        return res.status(502).json({ error: errText.emptyModel });
-      }
-
-      let parsed: any;
-      try {
-        parsed = JSON.parse(rawText);
-      } catch {
-        return res.status(502).json({ error: errText.badJson });
-      }
-
-      const safeStatus = (val: unknown): 'aligned' | 'warning' | 'conflict' =>
-        val === 'aligned' || val === 'conflict' ? val : 'warning';
-
-      return res.json({
-        overallStatus: safeStatus(parsed?.overallStatus),
-        summary: typeof parsed?.summary === 'string' ? parsed.summary.trim() : '',
-        findings: Array.isArray(parsed?.findings)
-          ? parsed.findings.map((f: any) => ({
-              status: safeStatus(f?.status),
-              title: typeof f?.title === 'string' ? f.title.trim() : '-',
-              contractClause: typeof f?.contractClause === 'string' ? f.contractClause.trim() : '-',
-              splitComparison:
-                typeof f?.splitComparison === 'string' ? f.splitComparison.trim() : '-',
-              recommendation:
-                typeof f?.recommendation === 'string' ? f.recommendation.trim() : '-',
+      const splitSummaryText = JSON.stringify({
+        songTitle: String(splitSheet?.songTitle || '').slice(0, 120),
+        artistProject: String(splitSheet?.artistProject || '').slice(0, 120),
+        totalPublishing,
+        totalMaster,
+        collaborators: Array.isArray(splitSheet?.collaborators)
+          ? splitSheet.collaborators.slice(0, 20).map((c: any) => ({
+              name: String(c?.name || '').slice(0, 80),
+              role: String(c?.role || '').slice(0, 80),
+              publishingShare: c?.publishingShare ?? 0,
+              masterShare: c?.masterShare ?? 0,
             }))
           : [],
+        notes: String(splitSheet?.notes || '').slice(0, 400),
       });
+
+      const compactAnalysisText = hasAnalysis
+        ? JSON.stringify({
+            fairnessScore: analysis.fairnessScore,
+            verdictLabel: analysis.verdictLabel,
+            pillars: analysis.pillars,
+            redFlags: Array.isArray(analysis.redFlags)
+              ? analysis.redFlags.slice(0, 6).map((f: any) => ({
+                  title: f?.title,
+                  clauseReference: f?.clauseReference,
+                  impact: f?.impact,
+                }))
+              : [],
+            yellowFlags: Array.isArray(analysis.yellowFlags)
+              ? analysis.yellowFlags.slice(0, 6).map((f: any) => ({
+                  title: f?.title,
+                  clauseReference: f?.clauseReference,
+                }))
+              : [],
+          })
+        : '';
+
+      const clampedContractText = hasText
+        ? clampContractText(contractText, MAX_SPLIT_TEXT_CHARS)
+        : '';
+      const includeInlinePdf = hasFile && !hasText;
+      const safeMime = typeof mimeType === 'string' && mimeType ? mimeType : 'application/pdf';
+
+      const cacheKey = sha256(
+        `splitcheck:${lang}:${splitSummaryText}:${clampedContractText}:${includeInlinePdf ? sha256(fileBase64) : ''}:${compactAnalysisText}`
+      );
+
+      const { data: result, cacheStatus } = await runCoalescedCached(cacheKey, true, async () => {
+        const controller = new AbortController();
+        const timeoutId = setTimeout(() => controller.abort(), 35_000);
+        try {
+          const guidance = LANGUAGE_OUTPUT_GUIDANCE[lang];
+          const parts: Array<{ text: string } | { inlineData: { mimeType: string; data: string } }> = [];
+
+          if (includeInlinePdf) {
+            parts.push({
+              inlineData: {
+                mimeType: safeMime,
+                data: fileBase64,
+              },
+            });
+          }
+
+          const promptLines = [
+            `Compare the user's Music Split Sheet percentages (Publishing % and Master %) and collaborator roles against the contract terms below. Output concise valid JSON strictly in ${guidance.name}.`,
+            `Split Sheet Data:\n${splitSummaryText}`,
+            clampedContractText ? `Contract Text:\n---\n${clampedContractText}\n---` : '',
+            compactAnalysisText ? `Scanned Contract Analysis Summary:\n${compactAnalysisText}` : '',
+            'Check: (1) Whether Publishing % and Master % totals equal 100%, (2) Whether contract buyout / Work-for-Hire / In Perpetuity / label Master ownership conflicts with collaborator Master % or Publishing % shares, (3) Any producer/vocalist/writer royalty caps or deductions that contradict the Split Sheet, and provide concise actionable recommendations.',
+          ].filter(Boolean);
+
+          parts.push({ text: promptLines.join('\n\n') });
+
+          const GEMINI_MODEL = 'gemini-3.5-flash-lite';
+
+          const runModel = async (modelName: string) =>
+            ai.models.generateContent({
+              model: modelName,
+              contents: { parts },
+              config: {
+                systemInstruction:
+                  "You are 'The Deal Guardian'. Compare Music Split Sheets against recording/publishing/brand contracts to catch ownership and royalty conflicts.",
+                responseMimeType: 'application/json',
+                responseSchema: splitCheckSchema,
+                maxOutputTokens: 1200,
+                abortSignal: controller.signal,
+              },
+            });
+
+          let response;
+          try {
+            response = await runModel(GEMINI_MODEL);
+          } catch (primaryErr: unknown) {
+            const isTransient =
+              (isRateLimitError(primaryErr) || isServiceUnavailableError(primaryErr)) &&
+              !controller.signal.aborted;
+            if (isTransient) {
+              await waitBeforeRetry(600, controller.signal);
+              response = await runModel(GEMINI_MODEL);
+            } else {
+              throw primaryErr;
+            }
+          }
+
+          const rawText = (response.text ?? '')
+            .trim()
+            .replace(/^```json\s*/i, '')
+            .replace(/^```\s*/i, '')
+            .replace(/```$/i, '')
+            .trim();
+
+          if (!rawText) {
+            throw new HttpMappedError(502, errText.emptyModel);
+          }
+
+          let parsed: any;
+          try {
+            parsed = JSON.parse(rawText);
+          } catch {
+            throw new HttpMappedError(502, errText.badJson);
+          }
+
+          const safeStatus = (val: unknown): 'aligned' | 'warning' | 'conflict' =>
+            val === 'aligned' || val === 'conflict' ? val : 'warning';
+
+          return {
+            overallStatus: safeStatus(parsed?.overallStatus),
+            summary: typeof parsed?.summary === 'string' ? parsed.summary.trim() : '',
+            findings: Array.isArray(parsed?.findings)
+              ? parsed.findings.map((f: any) => ({
+                  status: safeStatus(f?.status),
+                  title: typeof f?.title === 'string' ? f.title.trim() : '-',
+                  contractClause:
+                    typeof f?.contractClause === 'string' ? f.contractClause.trim() : '-',
+                  splitComparison:
+                    typeof f?.splitComparison === 'string' ? f.splitComparison.trim() : '-',
+                  recommendation:
+                    typeof f?.recommendation === 'string' ? f.recommendation.trim() : '-',
+                }))
+              : [],
+          };
+        } finally {
+          clearTimeout(timeoutId);
+        }
+      });
+
+      res.setHeader('X-TDG-Cache', cacheStatus);
+      return res.json(result);
     } catch (err: unknown) {
+      if (err instanceof HttpMappedError) {
+        return res.status(err.httpStatus).json({ error: err.message });
+      }
       const isAbort = err instanceof Error && err.name === 'AbortError';
       const { status: errStatus, message: rawMessage } = extractApiErrorInfo(err);
       console.error('[/api/check-split-contract] Error:', err);
@@ -1118,6 +1382,11 @@ async function startServer() {
         return res
           .status(504)
           .json({ error: appendApiErrorDetail(errText.timeoutAnalyze, rawMessage, lang) });
+      }
+      if (isPaymentDepletedError(err)) {
+        return res
+          .status(402)
+          .json({ error: appendApiErrorDetail(errText.paymentRequired, rawMessage, lang) });
       }
       if (errStatus === 400 || /API_KEY_INVALID|INVALID_ARGUMENT/i.test(rawMessage)) {
         return res
@@ -1150,8 +1419,6 @@ async function startServer() {
       return res
         .status(500)
         .json({ error: appendApiErrorDetail(errText.genericAnalyze, rawMessage, lang) });
-    } finally {
-      clearTimeout(timeoutId);
     }
   });
 
@@ -1179,7 +1446,18 @@ async function startServer() {
     app.use(vite.middlewares);
   } else {
     const distDir = path.resolve(__dirname, 'dist');
-    app.use(express.static(distDir));
+    app.use(
+      express.static(distDir, {
+        maxAge: '7d',
+        setHeaders: (res, filePath) => {
+          if (filePath.endsWith('index.html')) {
+            res.setHeader('Cache-Control', 'no-cache');
+          } else {
+            res.setHeader('Cache-Control', 'public, max-age=604800');
+          }
+        },
+      })
+    );
     app.get('*', (_req, res) => {
       const indexPath = path.join(distDir, 'index.html');
       if (fs.existsSync(indexPath)) {

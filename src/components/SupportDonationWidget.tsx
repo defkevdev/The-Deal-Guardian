@@ -119,11 +119,14 @@ interface SupportDonationWidgetProps {
 export const SupportDonationWidget: React.FC<SupportDonationWidgetProps> = ({
   docked = false,
 }) => {
-  const { t } = useLanguage();
+  const { locale, t } = useLanguage();
   const d = t.donation;
 
   const shouldReduceMotion = useReducedMotion();
   const fileInputRef = useRef<HTMLInputElement>(null);
+  const copyTimerRef = useRef<number | null>(null);
+  const submitInFlightRef = useRef(false);
+  const mountedRef = useRef(true);
 
   const [isOpen, setIsOpen] = useState(false);
   const [copiedAccount, setCopiedAccount] = useState(false);
@@ -137,6 +140,16 @@ export const SupportDonationWidget: React.FC<SupportDonationWidgetProps> = ({
   const [isSubmitting, setIsSubmitting] = useState(false);
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
   const [isSubmitted, setIsSubmitted] = useState(false);
+
+  useEffect(() => {
+    mountedRef.current = true;
+    return () => {
+      mountedRef.current = false;
+      if (copyTimerRef.current !== null) {
+        window.clearTimeout(copyTimerRef.current);
+      }
+    };
+  }, []);
 
   useEffect(() => {
     if (!isOpen) return;
@@ -161,7 +174,10 @@ export const SupportDonationWidget: React.FC<SupportDonationWidgetProps> = ({
       document.body.removeChild(textarea);
     }
     setCopiedAccount(true);
-    window.setTimeout(() => setCopiedAccount(false), 2200);
+    if (copyTimerRef.current !== null) {
+      window.clearTimeout(copyTimerRef.current);
+    }
+    copyTimerRef.current = window.setTimeout(() => setCopiedAccount(false), 2200);
   };
 
   const handleFileChange = async (file: File | undefined) => {
@@ -169,13 +185,20 @@ export const SupportDonationWidget: React.FC<SupportDonationWidgetProps> = ({
     setErrorMessage(null);
     setIsProcessingImage(true);
     try {
-      const compressedUrl = await compressSlipImage(file);
+      const compressedUrl = await compressSlipImage(file, locale);
+      if (!mountedRef.current) return;
       setSlipDataUrl(compressedUrl);
       setSlipFileName(file.name);
     } catch (err: unknown) {
+      if (!mountedRef.current) return;
       setErrorMessage(err instanceof Error ? err.message : d.errProcessImage);
     } finally {
-      setIsProcessingImage(false);
+      if (fileInputRef.current) {
+        fileInputRef.current.value = '';
+      }
+      if (mountedRef.current) {
+        setIsProcessingImage(false);
+      }
     }
   };
 
@@ -196,6 +219,7 @@ export const SupportDonationWidget: React.FC<SupportDonationWidgetProps> = ({
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
+    if (submitInFlightRef.current || isSubmitting || isProcessingImage) return;
     setErrorMessage(null);
 
     const cleanName = donorName.trim();
@@ -216,18 +240,25 @@ export const SupportDonationWidget: React.FC<SupportDonationWidgetProps> = ({
       return;
     }
 
+    submitInFlightRef.current = true;
     setIsSubmitting(true);
     try {
       await submitDonation({
         donorName: cleanName,
         amount: numericAmount,
         slipDataUrl,
+        locale,
       });
+      if (!mountedRef.current) return;
       setIsSubmitted(true);
     } catch (err: unknown) {
+      if (!mountedRef.current) return;
       setErrorMessage(err instanceof Error ? err.message : d.errSubmitFailed);
     } finally {
-      setIsSubmitting(false);
+      submitInFlightRef.current = false;
+      if (mountedRef.current) {
+        setIsSubmitting(false);
+      }
     }
   };
 

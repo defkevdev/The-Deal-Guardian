@@ -1,5 +1,6 @@
-import React, { useState } from 'react';
-import { AnimatePresence, motion } from 'motion/react';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
+import { createPortal } from 'react-dom';
+import { AnimatePresence, motion, useReducedMotion } from 'motion/react';
 import {
   ShieldAlert,
   ShieldCheck,
@@ -10,11 +11,15 @@ import {
   Swords,
   Mail,
   FileWarning,
+  FileText,
   ArrowRight,
   BookOpen,
   Sparkles,
   Loader2,
   ChevronUp,
+  Download,
+  Share2,
+  X,
 } from 'lucide-react';
 import { ContractAnalysis, CounterOfferTone } from '../types';
 import { trackUsageEvent } from '../services/analytics';
@@ -22,12 +27,27 @@ import { useLanguage } from '../i18n/LanguageContext';
 import type { TranslationBundle } from '../i18n/translations';
 import { FairnessGaugeGraphic, StudioPillarEmblem } from './LuxuryInfographics';
 import { buildClauseCounterOffer } from '../utils/counterOfferBuilder';
+import { renderVerdictCardPng, VerdictCardRatio } from '../utils/verdictCardImage';
+import { findHighlightedContractSegments } from '../utils/clauseHighlighter';
+import { PreSignChecklist } from './PreSignChecklist';
+import { LocalVaultPanel } from './LocalVaultPanel';
+import { RoyaltyAdvanceSimulator } from './RoyaltyAdvanceSimulator';
+import type { VaultScanEntry } from '../utils/localVault';
 
 interface AnalysisReportProps {
   analysis: ContractAnalysis;
   fileName?: string;
+  contractText?: string;
   onReset: () => void;
   onOpenGuide?: () => void;
+  preSignCheckedIds?: string[];
+  onTogglePreSignItem?: (id: string) => void;
+  onResetPreSignChecklist?: () => void;
+  vaultEntries?: VaultScanEntry[];
+  activeVaultId?: string | null;
+  onOpenVaultEntry?: (entry: VaultScanEntry) => void;
+  onRemoveVaultEntry?: (id: string) => void;
+  onClearVault?: () => void;
 }
 
 function getScorePresentation(score: number, r: TranslationBundle['report']) {
@@ -99,17 +119,274 @@ interface ClauseCounterState {
   refineError: string | null;
 }
 
+interface ActiveSourceClauseState {
+  key: string;
+  severity: 'red' | 'yellow';
+  title: string;
+  clauseReference: string;
+  explanation: string;
+}
+
 export const AnalysisReport: React.FC<AnalysisReportProps> = ({
   analysis,
   fileName,
+  contractText = '',
   onReset,
   onOpenGuide,
+  preSignCheckedIds,
+  onTogglePreSignItem,
+  onResetPreSignChecklist,
+  vaultEntries = [],
+  activeVaultId = null,
+  onOpenVaultEntry,
+  onRemoveVaultEntry,
+  onClearVault,
 }) => {
   const { locale, t } = useLanguage();
+  const shouldReduceMotion = useReducedMotion();
   const r = t.report;
+  const vc = r.verdictCard;
   const cco = r.clauseCounterOffer;
+  const eb = r.executiveBar;
+  const sh = r.sourceHighlight;
   const [copiedEmail, setCopiedEmail] = useState(false);
   const [clauseStates, setClauseStates] = useState<Record<string, ClauseCounterState>>({});
+  const [localCheckedIds, setLocalCheckedIds] = useState<string[]>([]);
+  const [showExecutiveBar, setShowExecutiveBar] = useState(false);
+  const [headerOffsetTop, setHeaderOffsetTop] = useState(68);
+  const [activeSourceClause, setActiveSourceClause] =
+    useState<ActiveSourceClauseState | null>(null);
+
+  const [isVerdictModalOpen, setIsVerdictModalOpen] = useState(false);
+  const [verdictRatio, setVerdictRatio] = useState<VerdictCardRatio>('portrait');
+  const [isRenderingCard, setIsRenderingCard] = useState(false);
+  const [verdictCardPreview, setVerdictCardPreview] = useState<{
+    dataUrl: string;
+    fileName: string;
+  } | null>(null);
+
+  const refineCacheRef = useRef<Map<string, string>>(new Map());
+  const refineControllersRef = useRef<Map<string, AbortController>>(new Map());
+  const copyTimersRef = useRef<number[]>([]);
+  const sourceScrollTimerRef = useRef<number | null>(null);
+  const sourceFocusTimerRef = useRef<number | null>(null);
+  const card1Ref = useRef<HTMLDivElement | null>(null);
+  const negotiationDraftRef = useRef<HTMLDivElement | null>(null);
+  const sourceViewerRef = useRef<HTMLDivElement | null>(null);
+  const sourceScrollBoxRef = useRef<HTMLDivElement | null>(null);
+  const activeHighlightRef = useRef<HTMLElement | null>(null);
+  const mountedRef = useRef(true);
+
+  useEffect(() => {
+    mountedRef.current = true;
+    const controllers = refineControllersRef.current;
+    const timers = copyTimersRef.current;
+    return () => {
+      mountedRef.current = false;
+      controllers.forEach((ctrl) => ctrl.abort());
+      controllers.clear();
+      timers.forEach((id) => window.clearTimeout(id));
+      timers.length = 0;
+      if (sourceScrollTimerRef.current !== null) {
+        window.clearTimeout(sourceScrollTimerRef.current);
+      }
+      if (sourceFocusTimerRef.current !== null) {
+        window.clearTimeout(sourceFocusTimerRef.current);
+      }
+    };
+  }, []);
+
+  // Measure main app header height so Executive Sticky Bar sits right underneath without overlapping nav
+  useEffect(() => {
+    const updateOffset = () => {
+      const headerEl = document.getElementById('main-app-header');
+      if (headerEl) {
+        const rect = headerEl.getBoundingClientRect();
+        setHeaderOffsetTop(Math.max(56, Math.round(rect.height) + 8));
+      }
+    };
+    updateOffset();
+
+    const headerEl = document.getElementById('main-app-header');
+    let resizeObs: ResizeObserver | null = null;
+    if (headerEl && typeof ResizeObserver !== 'undefined') {
+      resizeObs = new ResizeObserver(updateOffset);
+      resizeObs.observe(headerEl);
+    }
+    window.addEventListener('resize', updateOffset);
+    return () => {
+      resizeObs?.disconnect();
+      window.removeEventListener('resize', updateOffset);
+    };
+  }, []);
+
+  // Show Executive Sticky Header only once Card 1 scrolls above the viewport
+  useEffect(() => {
+    const card1 = card1Ref.current;
+    if (!card1 || typeof IntersectionObserver === 'undefined') return;
+    const observer = new IntersectionObserver(
+      ([entry]) => {
+        const scrolledPast =
+          !entry.isIntersecting && entry.boundingClientRect.top < headerOffsetTop;
+        setShowExecutiveBar(scrolledPast);
+      },
+      { threshold: 0.05 }
+    );
+    observer.observe(card1);
+    return () => observer.disconnect();
+  }, [headerOffsetTop]);
+
+  const trimmedContractText = contractText.trim();
+  const highlightedSource = useMemo(
+    () => findHighlightedContractSegments(trimmedContractText, activeSourceClause),
+    [trimmedContractText, activeSourceClause]
+  );
+
+  const handleJumpToNegotiationEmail = () => {
+    negotiationDraftRef.current?.scrollIntoView({
+      behavior: shouldReduceMotion ? 'auto' : 'smooth',
+      block: 'start',
+    });
+  };
+
+  const handleViewSourceClause = (clause: ActiveSourceClauseState) => {
+    setActiveSourceClause(clause);
+    if (sourceScrollTimerRef.current !== null) {
+      window.clearTimeout(sourceScrollTimerRef.current);
+    }
+    if (sourceFocusTimerRef.current !== null) {
+      window.clearTimeout(sourceFocusTimerRef.current);
+    }
+    sourceScrollTimerRef.current = window.setTimeout(() => {
+      sourceScrollTimerRef.current = null;
+      sourceViewerRef.current?.scrollIntoView({
+        behavior: shouldReduceMotion ? 'auto' : 'smooth',
+        block: 'start',
+      });
+      sourceFocusTimerRef.current = window.setTimeout(() => {
+        sourceFocusTimerRef.current = null;
+        const box = sourceScrollBoxRef.current;
+        const mark = activeHighlightRef.current;
+        if (box && mark) {
+          const targetTop = Math.max(
+            0,
+            mark.offsetTop - box.clientHeight / 2 + mark.offsetHeight / 2
+          );
+          box.scrollTo({
+            top: targetTop,
+            behavior: shouldReduceMotion ? 'auto' : 'smooth',
+          });
+        }
+      }, 120);
+    }, 40);
+  };
+
+  const activeCheckedIds = preSignCheckedIds ?? localCheckedIds;
+  const handleToggleChecklistItem = (id: string) => {
+    if (onTogglePreSignItem) {
+      onTogglePreSignItem(id);
+    } else {
+      setLocalCheckedIds((prev) =>
+        prev.includes(id) ? prev.filter((item) => item !== id) : [...prev, id]
+      );
+    }
+  };
+  const handleResetChecklist = () => {
+    if (onResetPreSignChecklist) {
+      onResetPreSignChecklist();
+    } else {
+      setLocalCheckedIds([]);
+    }
+  };
+
+  useEffect(() => {
+    if (!isVerdictModalOpen) return;
+    let active = true;
+    setIsRenderingCard(true);
+    renderVerdictCardPng({
+      fairnessScore: analysis.fairnessScore,
+      redFlagsCount: analysis.redFlags.length,
+      yellowFlagsCount: analysis.yellowFlags.length,
+      ratio: verdictRatio,
+      reportLabels: r,
+    })
+      .then((result) => {
+        if (active) {
+          setVerdictCardPreview(result);
+        }
+      })
+      .catch(() => {
+        if (active) {
+          setVerdictCardPreview(null);
+        }
+      })
+      .finally(() => {
+        if (active) {
+          setIsRenderingCard(false);
+        }
+      });
+    return () => {
+      active = false;
+    };
+  }, [
+    isVerdictModalOpen,
+    verdictRatio,
+    analysis.fairnessScore,
+    analysis.redFlags.length,
+    analysis.yellowFlags.length,
+    r,
+  ]);
+
+  useEffect(() => {
+    if (!isVerdictModalOpen) return;
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') {
+        setIsVerdictModalOpen(false);
+      }
+    };
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  }, [isVerdictModalOpen]);
+
+  const handleDownloadVerdictPng = async () => {
+    let target = verdictCardPreview;
+    if (!target) {
+      setIsRenderingCard(true);
+      try {
+        target = await renderVerdictCardPng({
+          fairnessScore: analysis.fairnessScore,
+          redFlagsCount: analysis.redFlags.length,
+          yellowFlagsCount: analysis.yellowFlags.length,
+          ratio: verdictRatio,
+          reportLabels: r,
+        });
+        if (mountedRef.current) {
+          setVerdictCardPreview(target);
+        }
+      } catch {
+        return;
+      } finally {
+        if (mountedRef.current) {
+          setIsRenderingCard(false);
+        }
+      }
+    }
+    if (!target) return;
+    const link = document.createElement('a');
+    link.href = target.dataUrl;
+    link.download = target.fileName;
+    document.body.appendChild(link);
+    try {
+      link.click();
+    } finally {
+      link.remove();
+    }
+    void trackUsageEvent(
+      'contract_scan',
+      'scanner',
+      `verdict_card:${verdictRatio}|score:${Number(analysis.fairnessScore).toFixed(1)}`
+    );
+  };
 
   const scoreInfo = getScorePresentation(analysis.fairnessScore, r);
   const ScoreIcon = scoreInfo.Icon;
@@ -246,13 +523,14 @@ export const AnalysisReport: React.FC<AnalysisReportProps> = ({
       if (!cur) return prev;
       return { ...prev, [key]: { ...cur, copied: true } };
     });
-    window.setTimeout(() => {
+    const copyTimer = window.setTimeout(() => {
       setClauseStates((prev) => {
         const cur = prev[key];
         if (!cur) return prev;
         return { ...prev, [key]: { ...cur, copied: false } };
       });
     }, 2200);
+    copyTimersRef.current.push(copyTimer);
     void trackUsageEvent('email_copy', 'scanner', `counter_offer:${tone}:${key}`);
   };
 
@@ -264,16 +542,44 @@ export const AnalysisReport: React.FC<AnalysisReportProps> = ({
     explanation: string,
     impact?: string
   ) => {
+    const cacheKey = `${locale}:${tone}:${key}:${clauseTitle}`;
+    const cachedMessage = refineCacheRef.current.get(cacheKey);
+    if (cachedMessage) {
+      setClauseStates((prev) => {
+        const cur = prev[key];
+        if (!cur) return prev;
+        return {
+          ...prev,
+          [key]: {
+            ...cur,
+            isRefining: false,
+            refineError: null,
+            drafts: { ...cur.drafts, [tone]: cachedMessage },
+          },
+        };
+      });
+      return;
+    }
+
+    if (refineControllersRef.current.has(key)) {
+      return;
+    }
+
     setClauseStates((prev) => {
       const cur = prev[key];
       if (!cur) return prev;
       return { ...prev, [key]: { ...cur, isRefining: true, refineError: null } };
     });
 
+    const controller = new AbortController();
+    refineControllersRef.current.set(key, controller);
+    const timeoutId = window.setTimeout(() => controller.abort(), 30_000);
+
     try {
       const response = await fetch('/api/counter-offer', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
+        signal: controller.signal,
         body: JSON.stringify({
           clauseTitle,
           clauseReference,
@@ -284,6 +590,8 @@ export const AnalysisReport: React.FC<AnalysisReportProps> = ({
         }),
       });
       const payload = await response.json().catch(() => null);
+      if (!mountedRef.current) return;
+
       if (!response.ok || !payload || typeof payload.message !== 'string') {
         const msg =
           payload && typeof payload.error === 'string'
@@ -296,6 +604,12 @@ export const AnalysisReport: React.FC<AnalysisReportProps> = ({
         });
         return;
       }
+
+      if (refineCacheRef.current.size >= 24) {
+        const oldest = refineCacheRef.current.keys().next().value;
+        if (oldest) refineCacheRef.current.delete(oldest);
+      }
+      refineCacheRef.current.set(cacheKey, payload.message);
 
       setClauseStates((prev) => {
         const cur = prev[key];
@@ -310,20 +624,31 @@ export const AnalysisReport: React.FC<AnalysisReportProps> = ({
           },
         };
       });
-    } catch {
+    } catch (err: unknown) {
+      if (!mountedRef.current) return;
+      const errMsg =
+        err instanceof Error && err.name === 'AbortError'
+          ? t.apiErrors.timeout
+          : t.apiErrors.networkError;
       setClauseStates((prev) => {
         const cur = prev[key];
         if (!cur) return prev;
         return {
           ...prev,
-          [key]: { ...cur, isRefining: false, refineError: t.apiErrors.networkError },
+          [key]: { ...cur, isRefining: false, refineError: errMsg },
         };
       });
+    } finally {
+      window.clearTimeout(timeoutId);
+      if (refineControllersRef.current.get(key) === controller) {
+        refineControllersRef.current.delete(key);
+      }
     }
   };
 
   const renderClauseCounterPanel = (
     key: string,
+    severity: 'red' | 'yellow',
     clauseTitle: string,
     clauseReference: string,
     explanation: string,
@@ -331,6 +656,7 @@ export const AnalysisReport: React.FC<AnalysisReportProps> = ({
   ) => {
     const state = clauseStates[key];
     const isOpen = Boolean(state?.isOpen);
+    const isHighlightedSource = activeSourceClause?.key === key;
     const activeTone: CounterOfferTone = state?.tone ?? 'compromise';
     const currentText = isOpen
       ? getClauseDraft(key, activeTone, clauseTitle, clauseReference, explanation, impact)
@@ -357,6 +683,28 @@ export const AnalysisReport: React.FC<AnalysisReportProps> = ({
               <Swords className="h-3.5 w-3.5" aria-hidden="true" />
             )}
             <span>{isOpen ? cco.closeBtn : cco.triggerBtn}</span>
+          </button>
+
+          <button
+            type="button"
+            onClick={() =>
+              handleViewSourceClause({
+                key,
+                severity,
+                title: clauseTitle,
+                clauseReference,
+                explanation,
+              })
+            }
+            aria-pressed={isHighlightedSource}
+            className={`inline-flex items-center gap-1.5 rounded-lg border px-3 py-1.5 text-xs font-semibold transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#D4AF37] whitespace-nowrap ${
+              isHighlightedSource
+                ? 'border-[#D4AF37] bg-red-950/65 text-white'
+                : 'border-zinc-700 bg-zinc-900/90 text-zinc-200 hover:border-[#D4AF37]/60 hover:text-white'
+            }`}
+          >
+            <FileText className="h-3.5 w-3.5 text-[#D4AF37]" aria-hidden="true" />
+            <span>{isHighlightedSource ? sh.activeBtn : sh.viewBtn}</span>
           </button>
         </div>
 
@@ -489,7 +837,8 @@ export const AnalysisReport: React.FC<AnalysisReportProps> = ({
     try {
       await navigator.clipboard.writeText(fullEmailText);
       setCopiedEmail(true);
-      setTimeout(() => setCopiedEmail(false), 2500);
+      const timerId = window.setTimeout(() => setCopiedEmail(false), 2500);
+      copyTimersRef.current.push(timerId);
     } catch {
       const textarea = document.createElement('textarea');
       textarea.value = fullEmailText;
@@ -500,7 +849,8 @@ export const AnalysisReport: React.FC<AnalysisReportProps> = ({
       document.execCommand('copy');
       document.body.removeChild(textarea);
       setCopiedEmail(true);
-      setTimeout(() => setCopiedEmail(false), 2500);
+      const timerId = window.setTimeout(() => setCopiedEmail(false), 2500);
+      copyTimersRef.current.push(timerId);
     }
     void trackUsageEvent(
       'email_copy',
@@ -527,8 +877,79 @@ export const AnalysisReport: React.FC<AnalysisReportProps> = ({
     },
   ];
 
+  const executiveStickyPortal =
+    typeof document !== 'undefined'
+      ? createPortal(
+          <AnimatePresence>
+            {showExecutiveBar && (
+              <motion.div
+                key="executive-sticky-header"
+                initial={shouldReduceMotion ? { opacity: 0 } : { opacity: 0, y: -8 }}
+                animate={{ opacity: 1, y: 0 }}
+                exit={shouldReduceMotion ? { opacity: 0 } : { opacity: 0, y: -8 }}
+                transition={{ duration: 0.18, ease: [0.16, 1, 0.3, 1] }}
+                style={{ top: `${headerOffsetTop}px` }}
+                className="no-print pointer-events-none fixed inset-x-0 z-30 px-4 sm:px-8"
+              >
+                <div
+                  role="region"
+                  aria-label={eb.barAria}
+                  className="pointer-events-auto mx-auto flex max-w-[1060px] flex-wrap items-center justify-between gap-x-4 gap-y-2 rounded-xl border border-[#D4AF37]/45 bg-[#0B0B0E]/95 px-4 py-2.5 shadow-[0_14px_38px_rgba(0,0,0,0.68)] backdrop-blur-md"
+                >
+                  <div className="flex flex-wrap items-center gap-x-4 gap-y-1">
+                    <div className="flex items-baseline gap-1.5">
+                      <span className="text-[11px] font-medium text-zinc-400">
+                        {eb.fairnessLabel}
+                      </span>
+                      <span
+                        className={`font-mono text-base font-bold tabular-nums ${scoreInfo.scoreColor}`}
+                      >
+                        {Number(analysis.fairnessScore).toFixed(1)}
+                        <span className="text-xs font-normal text-zinc-500"> / 10</span>
+                      </span>
+                    </div>
+
+                    <span className="h-4 w-px bg-zinc-800" aria-hidden="true" />
+
+                    <div className="flex items-center gap-1.5">
+                      <ShieldAlert className="h-3.5 w-3.5 text-red-400" aria-hidden="true" />
+                      <span className="text-xs text-zinc-300">{eb.redLabel}</span>
+                      <span className="font-mono text-xs font-bold text-red-400 tabular-nums">
+                        {analysis.redFlags.length}
+                      </span>
+                    </div>
+
+                    <span className="hidden h-4 w-px bg-zinc-800 sm:inline-block" aria-hidden="true" />
+
+                    <div className="flex items-center gap-1.5">
+                      <FileWarning className="h-3.5 w-3.5 text-[#D4AF37]" aria-hidden="true" />
+                      <span className="text-xs text-zinc-300">{eb.yellowLabel}</span>
+                      <span className="font-mono text-xs font-bold text-[#D4AF37] tabular-nums">
+                        {analysis.yellowFlags.length}
+                      </span>
+                    </div>
+                  </div>
+
+                  <button
+                    type="button"
+                    onClick={handleJumpToNegotiationEmail}
+                    className="studio-cta inline-flex items-center gap-1.5 rounded-lg bg-[#D4AF37] px-3 py-1.5 text-xs font-bold text-zinc-950 hover:bg-[#E5C158] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#D4AF37] whitespace-nowrap shrink-0"
+                  >
+                    <Mail className="h-3.5 w-3.5" aria-hidden="true" />
+                    <span>{eb.jumpToEmailBtn}</span>
+                  </button>
+                </div>
+              </motion.div>
+            )}
+          </AnimatePresence>,
+          document.body
+        )
+      : null;
+
   return (
     <section className="mx-auto max-w-[1060px] space-y-6">
+      {executiveStickyPortal}
+
       {/* Top Action Header */}
       <div className="flex flex-wrap items-center justify-between gap-4">
         <div className="space-y-1">
@@ -569,8 +990,22 @@ export const AnalysisReport: React.FC<AnalysisReportProps> = ({
         </div>
       </div>
 
+      {/* Compact Local Vault Draft Switcher & Comparison */}
+      {vaultEntries.length > 0 && onOpenVaultEntry && onRemoveVaultEntry && onClearVault && (
+        <LocalVaultPanel
+          entries={vaultEntries}
+          activeEntryId={activeVaultId}
+          onOpenEntry={onOpenVaultEntry}
+          onRemoveEntry={onRemoveVaultEntry}
+          onClearAll={onClearVault}
+          collapsible
+          defaultOpen={false}
+        />
+      )}
+
       {/* CARD 1: Top Fairness Score & Verdict Summary */}
       <motion.div
+        ref={card1Ref}
         initial={{ opacity: 0, y: 10 }}
         animate={{ opacity: 1, y: 0 }}
         transition={{ duration: 0.2, ease: [0.16, 1, 0.3, 1] }}
@@ -590,6 +1025,17 @@ export const AnalysisReport: React.FC<AnalysisReportProps> = ({
             <p className="text-sm leading-relaxed text-zinc-300 sm:text-base">
               {analysis.verdictSummary}
             </p>
+
+            <div className="pt-1">
+              <button
+                type="button"
+                onClick={() => setIsVerdictModalOpen(true)}
+                className="studio-btn-secondary inline-flex items-center gap-2 rounded-lg border border-[#D4AF37]/55 bg-[#16130C] px-4 py-2 text-xs font-semibold text-[#E5C158] hover:border-[#D4AF37] hover:bg-[#1F1A0E] hover:text-white focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#D4AF37] whitespace-nowrap"
+              >
+                <Share2 className="h-3.5 w-3.5 text-[#D4AF37]" aria-hidden="true" />
+                <span>{vc.triggerBtn}</span>
+              </button>
+            </div>
           </div>
 
           {/* Dominant Luxury Watch-Dial Fairness Gauge */}
@@ -628,10 +1074,10 @@ export const AnalysisReport: React.FC<AnalysisReportProps> = ({
 
       {/* CARD 2: Deep Crimson Red Flags Card */}
       <motion.div
-        initial={{ opacity: 0, y: 14 }}
+        initial={{ opacity: 0, y: 12 }}
         whileInView={{ opacity: 1, y: 0 }}
-        viewport={{ once: false, amount: 0.14 }}
-        transition={{ duration: 0.24, ease: [0.16, 1, 0.3, 1] }}
+        viewport={{ once: true, amount: 0.04 }}
+        transition={{ duration: 0.22, ease: [0.16, 1, 0.3, 1] }}
         className="rounded-xl border border-red-900/70 bg-[#18080A] p-6 sm:p-8"
       >
         <div className="flex flex-wrap items-center justify-between gap-3 border-b border-red-950/80 pb-4">
@@ -653,7 +1099,18 @@ export const AnalysisReport: React.FC<AnalysisReportProps> = ({
         ) : (
           <div className="divide-y divide-red-950/70">
             {analysis.redFlags.map((flag, idx) => (
-              <div key={idx} className="py-5 first:pt-5 last:pb-0 space-y-2">
+              <motion.div
+                key={idx}
+                initial={shouldReduceMotion ? false : { opacity: 0, y: 10 }}
+                whileInView={{ opacity: 1, y: 0 }}
+                viewport={{ once: true, amount: 0.08 }}
+                transition={{
+                  duration: 0.24,
+                  delay: shouldReduceMotion ? 0 : Math.min(idx, 8) * 0.1,
+                  ease: [0.16, 1, 0.3, 1],
+                }}
+                className="py-5 first:pt-5 last:pb-0 space-y-2"
+              >
                 <div className="flex flex-wrap items-baseline justify-between gap-2">
                   <h3 className="text-base font-semibold text-red-200">
                     {idx + 1}. {flag.title}
@@ -668,12 +1125,13 @@ export const AnalysisReport: React.FC<AnalysisReportProps> = ({
                 </p>
                 {renderClauseCounterPanel(
                   `red-${idx}`,
+                  'red',
                   flag.title,
                   flag.clauseReference,
                   flag.explanation,
                   flag.impact
                 )}
-              </div>
+              </motion.div>
             ))}
           </div>
         )}
@@ -684,7 +1142,7 @@ export const AnalysisReport: React.FC<AnalysisReportProps> = ({
         <motion.div
           initial={{ opacity: 0, y: 14 }}
           whileInView={{ opacity: 1, y: 0 }}
-          viewport={{ once: false, amount: 0.14 }}
+          viewport={{ once: true, amount: 0.14 }}
           transition={{ duration: 0.24, ease: [0.16, 1, 0.3, 1] }}
           className="rounded-xl border border-amber-900/50 bg-[#13100A] p-6 sm:p-8"
         >
@@ -714,6 +1172,7 @@ export const AnalysisReport: React.FC<AnalysisReportProps> = ({
                 <p className="text-sm leading-relaxed text-zinc-300">{flag.explanation}</p>
                 {renderClauseCounterPanel(
                   `yellow-${idx}`,
+                  'yellow',
                   flag.title,
                   flag.clauseReference,
                   flag.explanation
@@ -724,11 +1183,106 @@ export const AnalysisReport: React.FC<AnalysisReportProps> = ({
         </motion.div>
       )}
 
+      {/* CARD 3.5: Interactive Source Contract Viewer with Crimson/Gold Clause Highlighting */}
+      {(trimmedContractText.length > 0 || activeSourceClause !== null) && (
+        <div
+          id="source-contract-viewer"
+          ref={sourceViewerRef}
+          className={`scroll-mt-36 rounded-xl border p-6 sm:p-8 transition-colors ${
+            activeSourceClause
+              ? 'border-[#D4AF37]/55 bg-[#0C0B0E]'
+              : 'border-zinc-800 bg-[#0D0D10]'
+          }`}
+        >
+          <div className="flex flex-wrap items-start justify-between gap-3 border-b border-zinc-800 pb-4">
+            <div className="flex items-start gap-2.5">
+              <FileText className="mt-0.5 h-5 w-5 shrink-0 text-[#D4AF37]" aria-hidden="true" />
+              <div className="space-y-0.5">
+                <h2 className="font-display text-lg font-bold text-white sm:text-xl">
+                  {sh.sectionTitle}
+                </h2>
+                <p className="text-xs text-zinc-400">{sh.sectionSubtitle}</p>
+              </div>
+            </div>
+
+            {activeSourceClause && (
+              <button
+                type="button"
+                onClick={() => setActiveSourceClause(null)}
+                className="studio-btn-secondary inline-flex items-center gap-1.5 rounded-lg border border-zinc-700 bg-zinc-900 px-3 py-1.5 text-xs font-medium text-zinc-200 hover:border-zinc-500 hover:text-white focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#D4AF37] whitespace-nowrap"
+              >
+                <X className="h-3.5 w-3.5" aria-hidden="true" />
+                <span>{sh.clearBtn}</span>
+              </button>
+            )}
+          </div>
+
+          {!trimmedContractText ? (
+            <p className="mt-4 rounded-lg border border-zinc-800 bg-[#08080A] px-4 py-3 text-xs leading-relaxed text-zinc-400">
+              {fileName ? sh.pdfOnlyNotice : sh.noTextNotice}
+            </p>
+          ) : (
+            <div className="mt-4 space-y-3">
+              {activeSourceClause && (
+                <div className="rounded-lg border border-[#D4AF37]/35 bg-[#14100D] px-4 py-2.5 text-xs">
+                  <div className="flex flex-wrap items-baseline justify-between gap-2">
+                    <span className="font-semibold text-[#E5C158]">
+                      {sh.activeFlagPrefix} {activeSourceClause.title}
+                    </span>
+                    <span className="font-mono text-[11px] text-zinc-400">
+                      {r.clauseRefLabel} {activeSourceClause.clauseReference}
+                    </span>
+                  </div>
+                  <p className="mt-1 text-[11px] text-zinc-400">
+                    {highlightedSource.matchMode === 'exact' ||
+                    highlightedSource.matchMode === 'clause'
+                      ? sh.matchedHint
+                      : highlightedSource.matchMode === 'keyword'
+                      ? sh.approxHint
+                      : sh.noMatchHint}
+                  </p>
+                </div>
+              )}
+
+              <div
+                ref={sourceScrollBoxRef}
+                className="relative max-h-[420px] overflow-y-auto whitespace-pre-wrap break-words rounded-lg border border-zinc-800/90 bg-[#070709] p-5 font-sans text-xs leading-relaxed text-zinc-300 sm:text-sm"
+              >
+                {highlightedSource.segments.map((seg, segIdx) => {
+                  if (seg.highlight === 'primary') {
+                    return (
+                      <mark
+                        key={segIdx}
+                        ref={activeHighlightRef}
+                        className="rounded-sm border-b-2 border-[#D4AF37] bg-red-950/90 px-1 py-0.5 font-medium text-white shadow-[0_0_0_1px_rgba(248,113,113,0.45)]"
+                      >
+                        {seg.text}
+                      </mark>
+                    );
+                  }
+                  if (seg.highlight === 'secondary') {
+                    return (
+                      <mark
+                        key={segIdx}
+                        className="rounded-sm border-b border-[#D4AF37]/75 bg-red-950/55 px-0.5 text-zinc-100"
+                      >
+                        {seg.text}
+                      </mark>
+                    );
+                  }
+                  return <React.Fragment key={segIdx}>{seg.text}</React.Fragment>;
+                })}
+              </div>
+            </div>
+          )}
+        </div>
+      )}
+
       {/* CARD 4: Counter-Offer Strategy Card */}
       <motion.div
         initial={{ opacity: 0, y: 14 }}
         whileInView={{ opacity: 1, y: 0 }}
-        viewport={{ once: false, amount: 0.14 }}
+        viewport={{ once: true, amount: 0.14 }}
         transition={{ duration: 0.24, ease: [0.16, 1, 0.3, 1] }}
         className="rounded-xl border border-zinc-800 bg-[#111114] p-6 sm:p-8"
       >
@@ -774,13 +1328,18 @@ export const AnalysisReport: React.FC<AnalysisReportProps> = ({
         </div>
       </motion.div>
 
+      {/* CARD 4.5: Client-Side Royalty & Advance Simulator */}
+      <RoyaltyAdvanceSimulator collapsible={false} defaultOpen />
+
       {/* CARD 5: Ready-to-Send Negotiation Draft Email Box */}
       <motion.div
+        id="negotiation-draft-section"
+        ref={negotiationDraftRef}
         initial={{ opacity: 0, y: 14 }}
         whileInView={{ opacity: 1, y: 0 }}
-        viewport={{ once: false, amount: 0.14 }}
+        viewport={{ once: true, amount: 0.14 }}
         transition={{ duration: 0.24, ease: [0.16, 1, 0.3, 1] }}
-        className="rounded-xl border border-[#D4AF37]/40 bg-[#0D0D10] p-6 sm:p-8"
+        className="scroll-mt-36 rounded-xl border border-[#D4AF37]/40 bg-[#0D0D10] p-6 sm:p-8"
       >
         <div className="flex flex-wrap items-center justify-between gap-4 border-b border-zinc-800 pb-4">
           <div className="flex items-center gap-2.5">
@@ -829,6 +1388,147 @@ export const AnalysisReport: React.FC<AnalysisReportProps> = ({
           </pre>
         </div>
       </motion.div>
+
+      {/* SECTION 6: Pre-Sign Ready Check */}
+      <PreSignChecklist
+        checkedIds={activeCheckedIds}
+        onToggleItem={handleToggleChecklistItem}
+        onReset={handleResetChecklist}
+      />
+
+      {/* Deal Verdict Card Preview & Download Modal */}
+      <AnimatePresence>
+        {isVerdictModalOpen && (
+          <motion.div
+            initial={{ opacity: 0 }}
+            animate={{ opacity: 1 }}
+            exit={{ opacity: 0 }}
+            transition={{ duration: 0.16, ease: [0.16, 1, 0.3, 1] }}
+            className="no-print fixed inset-0 z-50 flex items-center justify-center bg-black/85 p-4 backdrop-blur-sm"
+            role="dialog"
+            aria-modal="true"
+            aria-labelledby="verdict-card-modal-title"
+            onClick={(e) => {
+              if (e.target === e.currentTarget) setIsVerdictModalOpen(false);
+            }}
+          >
+            <motion.div
+              initial={{ opacity: 0, scale: 0.97, y: 10 }}
+              animate={{ opacity: 1, scale: 1, y: 0 }}
+              exit={{ opacity: 0, scale: 0.97, y: 6 }}
+              transition={{ duration: 0.18, ease: [0.16, 1, 0.3, 1] }}
+              onClick={(e) => e.stopPropagation()}
+              className="flex max-h-[88vh] w-full max-w-2xl flex-col overflow-hidden rounded-xl border border-zinc-800 bg-[#111114] shadow-2xl"
+            >
+              <div className="flex items-start justify-between gap-4 border-b border-zinc-800 px-5 py-4 sm:px-6">
+                <div className="space-y-1">
+                  <h2
+                    id="verdict-card-modal-title"
+                    className="font-display text-lg font-bold text-white"
+                  >
+                    {vc.modalTitle}
+                  </h2>
+                  <p className="text-xs text-zinc-400">{vc.modalSubtitle}</p>
+                </div>
+                <button
+                  type="button"
+                  onClick={() => setIsVerdictModalOpen(false)}
+                  className="inline-flex h-8 w-8 shrink-0 items-center justify-center rounded-lg border border-zinc-700 bg-zinc-900 text-zinc-300 hover:border-zinc-500 hover:text-white focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#D4AF37]"
+                  aria-label={vc.closeBtn}
+                >
+                  <X className="h-4 w-4" />
+                </button>
+              </div>
+
+              <div className="flex-1 space-y-4 overflow-y-auto bg-[#09090B] p-5 sm:p-6">
+                {/* Aspect Ratio Toggle & Privacy Notice */}
+                <div className="flex flex-wrap items-center justify-between gap-3">
+                  <span className="text-xs font-medium text-zinc-400">{vc.ratioLabel}</span>
+                  <div className="inline-flex items-center gap-1 rounded-lg border border-zinc-800 bg-[#111114] p-1">
+                    <button
+                      type="button"
+                      onClick={() => setVerdictRatio('portrait')}
+                      aria-pressed={verdictRatio === 'portrait'}
+                      className={`rounded-md px-3 py-1.5 text-xs font-medium transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#D4AF37] ${
+                        verdictRatio === 'portrait'
+                          ? 'bg-[#D4AF37] font-semibold text-zinc-950'
+                          : 'text-zinc-300 hover:text-white'
+                      }`}
+                    >
+                      {vc.ratioPortrait}
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => setVerdictRatio('square')}
+                      aria-pressed={verdictRatio === 'square'}
+                      className={`rounded-md px-3 py-1.5 text-xs font-medium transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#D4AF37] ${
+                        verdictRatio === 'square'
+                          ? 'bg-[#D4AF37] font-semibold text-zinc-950'
+                          : 'text-zinc-300 hover:text-white'
+                      }`}
+                    >
+                      {vc.ratioSquare}
+                    </button>
+                  </div>
+                </div>
+
+                <p className="rounded-lg border border-zinc-800/90 bg-[#111114] px-3.5 py-2.5 text-[11px] leading-relaxed text-zinc-400">
+                  {vc.privacyNotice}
+                </p>
+
+                {/* Rendered Card Preview */}
+                <div className="flex min-h-[280px] items-center justify-center rounded-lg border border-zinc-800/80 bg-[#050507] p-4">
+                  {isRenderingCard || !verdictCardPreview ? (
+                    <div className="flex items-center gap-2 text-xs text-zinc-400">
+                      <Loader2 className="h-4 w-4 animate-spin text-[#D4AF37]" aria-hidden="true" />
+                      <span>{vc.generatingBtn}</span>
+                    </div>
+                  ) : (
+                    <img
+                      src={verdictCardPreview.dataUrl}
+                      alt={vc.modalTitle}
+                      className={`rounded-lg border border-zinc-800 shadow-2xl ${
+                        verdictRatio === 'portrait'
+                          ? 'max-h-[46vh] w-auto'
+                          : 'max-h-[44vh] w-auto'
+                      }`}
+                    />
+                  )}
+                </div>
+              </div>
+
+              <div className="flex flex-wrap items-center justify-end gap-2.5 border-t border-zinc-800 bg-[#111114] px-5 py-3.5 sm:px-6">
+                <button
+                  type="button"
+                  onClick={() => setIsVerdictModalOpen(false)}
+                  className="studio-btn-secondary rounded-lg border border-zinc-700 bg-zinc-900 px-4 py-2.5 text-xs font-semibold text-zinc-200 hover:border-zinc-500 hover:text-white focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#D4AF37]"
+                >
+                  {vc.closeBtn}
+                </button>
+
+                <button
+                  type="button"
+                  disabled={isRenderingCard}
+                  onClick={() => void handleDownloadVerdictPng()}
+                  className="studio-cta inline-flex items-center gap-2 rounded-lg bg-[#D4AF37] px-5 py-2.5 text-xs font-bold text-zinc-950 hover:bg-[#E5C158] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#D4AF37] disabled:opacity-60"
+                >
+                  {isRenderingCard ? (
+                    <>
+                      <Loader2 className="h-4 w-4 animate-spin" aria-hidden="true" />
+                      <span>{vc.generatingBtn}</span>
+                    </>
+                  ) : (
+                    <>
+                      <Download className="h-4 w-4" aria-hidden="true" />
+                      <span>{vc.downloadBtn}</span>
+                    </>
+                  )}
+                </button>
+              </div>
+            </motion.div>
+          </motion.div>
+        )}
+      </AnimatePresence>
     </section>
   );
 };

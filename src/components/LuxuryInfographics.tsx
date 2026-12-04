@@ -1,4 +1,4 @@
-import React from 'react';
+import React, { useEffect, useState } from 'react';
 import { motion, useReducedMotion } from 'motion/react';
 import { useLanguage } from '../i18n/LanguageContext';
 import type { Locale } from '../i18n/translations';
@@ -22,6 +22,9 @@ interface InfographicCopy {
   livePubTrack: string;
   liveMasterTrack: string;
   collabFallback: string;
+  donutExact: string;
+  donutDeficitPrefix: string;
+  donutExcessPrefix: string;
 }
 
 const INFOGRAPHIC_COPY: Record<Locale, InfographicCopy> = {
@@ -40,9 +43,12 @@ const INFOGRAPHIC_COPY: Record<Locale, InfographicCopy> = {
     splitMasterLabel: 'มาสเตอร์เสียง (Master)',
     splitTotalLabel: 'ครบ 100%',
     gaugeLabel: 'คะแนนความเป็นธรรม',
-    livePubTrack: 'สัดส่วน Publishing',
-    liveMasterTrack: 'สัดส่วน Master',
+    livePubTrack: 'Publishing',
+    liveMasterTrack: 'Master',
     collabFallback: 'ผู้ร่วมสร้าง #',
+    donutExact: 'ครบ 100%',
+    donutDeficitPrefix: 'เหลือ ',
+    donutExcessPrefix: 'เกิน +',
   },
   en: {
     heroKicker: '3-Pillar Deal Architecture',
@@ -59,9 +65,12 @@ const INFOGRAPHIC_COPY: Record<Locale, InfographicCopy> = {
     splitMasterLabel: 'Master Split',
     splitTotalLabel: '100% Locked',
     gaugeLabel: 'Fairness Index',
-    livePubTrack: 'Publishing Distribution',
-    liveMasterTrack: 'Master Distribution',
+    livePubTrack: 'Publishing',
+    liveMasterTrack: 'Master',
     collabFallback: 'Creator #',
+    donutExact: '100% Exact',
+    donutDeficitPrefix: 'Left ',
+    donutExcessPrefix: 'Over +',
   },
   zh: {
     heroKicker: '三维合约审查架构',
@@ -78,9 +87,12 @@ const INFOGRAPHIC_COPY: Record<Locale, InfographicCopy> = {
     splitMasterLabel: '录音母带 (Master)',
     splitTotalLabel: '100% 确认',
     gaugeLabel: '公平度指数',
-    livePubTrack: '词曲版权分配比例',
-    liveMasterTrack: '录音母带分配比例',
+    livePubTrack: 'Publishing',
+    liveMasterTrack: 'Master',
     collabFallback: '共创人 #',
+    donutExact: '已满 100%',
+    donutDeficitPrefix: '剩余 ',
+    donutExcessPrefix: '超出 +',
   },
 };
 
@@ -434,6 +446,40 @@ export const FairnessGaugeGraphic: React.FC<{
   const clamped = Math.max(0, Math.min(10, Number.isFinite(score) ? score : 0));
   const ratio = clamped / 10;
 
+  const [displayScore, setDisplayScore] = useState<number>(() =>
+    shouldReduceMotion ? clamped : 0
+  );
+
+  useEffect(() => {
+    if (shouldReduceMotion) {
+      setDisplayScore(clamped);
+      return;
+    }
+
+    let rafId = 0;
+    const durationMs = 750;
+    const startTime = performance.now();
+    setDisplayScore(0);
+
+    const tick = (now: number) => {
+      const elapsed = now - startTime;
+      const progress = Math.min(1, Math.max(0, elapsed / durationMs));
+      // Cubic ease-out matching [0.16, 1, 0.3, 1] feel
+      const eased = 1 - Math.pow(1 - progress, 3);
+      setDisplayScore(clamped * eased);
+      if (progress < 1) {
+        rafId = window.requestAnimationFrame(tick);
+      } else {
+        setDisplayScore(clamped);
+      }
+    };
+
+    rafId = window.requestAnimationFrame(tick);
+    return () => {
+      window.cancelAnimationFrame(rafId);
+    };
+  }, [clamped, shouldReduceMotion]);
+
   const strokeHex =
     clamped <= 4.5 ? '#F87171' : clamped < 7.5 ? '#D4AF37' : '#34D399';
 
@@ -498,6 +544,7 @@ export const FairnessGaugeGraphic: React.FC<{
 
           {/* Active Fairness Score Arc */}
           <motion.path
+            key={`gauge-${clamped.toFixed(1)}`}
             d={trackPath}
             fill="none"
             stroke={strokeHex}
@@ -516,7 +563,7 @@ export const FairnessGaugeGraphic: React.FC<{
           </span>
           <div className="mt-0.5 flex items-baseline gap-1 font-mono tabular-nums">
             <span className={`text-4xl font-bold tracking-tight ${scoreColorClass}`}>
-              {clamped.toFixed(1)}
+              {displayScore.toFixed(1)}
             </span>
             <span className="text-sm font-medium text-zinc-500">/ 10</span>
           </div>
@@ -527,16 +574,22 @@ export const FairnessGaugeGraphic: React.FC<{
 };
 
 /**
- * Live Dual-Track Share Distribution Infographic for SplitSheetGenerator
+ * Live Dual-Track Donut Chart Distribution Infographic for SplitSheetGenerator
+ * Pure Gold - White - Gray monochrome palette
  */
 const SEGMENT_COLORS = [
-  '#D4AF37',
-  '#E4E4E7',
-  '#A18236',
-  '#71717A',
-  '#B45309',
-  '#52525B',
+  '#D4AF37', // Pure Gold
+  '#F4F4F5', // Crisp White
+  '#9A7B2C', // Antique Gold
+  '#A1A1AA', // Silver Gray
+  '#E5C158', // Champagne Gold
+  '#52525B', // Charcoal Gray
 ];
+
+function formatShareNum(value: number): string {
+  const safe = Number.isFinite(value) ? value : 0;
+  return Number.isInteger(safe) ? String(safe) : safe.toFixed(1);
+}
 
 export const LiveSplitProportionBar: React.FC<{
   collaborators: Collaborator[];
@@ -544,68 +597,166 @@ export const LiveSplitProportionBar: React.FC<{
   totalMaster: number;
 }> = ({ collaborators, totalPublishing, totalMaster }) => {
   const { locale } = useLanguage();
+  const shouldReduceMotion = useReducedMotion();
   const copy = INFOGRAPHIC_COPY[locale];
 
-  const renderTrack = (
-    label: string,
+  const renderDonut = (
+    title: string,
     total: number,
     getValue: (c: Collaborator) => number
   ) => {
-    const scaleBase = Math.max(100, total);
-    const isExact100 = Math.abs(total - 100) < 0.01;
+    const safeTotal = Number.isFinite(total) ? Math.max(0, total) : 0;
+    const scaleBase = Math.max(100, safeTotal);
+    const isExact100 = Math.abs(safeTotal - 100) < 0.01;
+    const isOver = safeTotal > 100.01;
+
+    const radius = 46;
+    const circumference = 2 * Math.PI * radius;
+
+    const activeSlices = collaborators
+      .map((c, idx) => ({
+        id: c.id,
+        idx,
+        name: c.name.trim() || `${copy.collabFallback}${idx + 1}`,
+        val: Math.max(0, Number.isFinite(getValue(c)) ? getValue(c) : 0),
+        color: SEGMENT_COLORS[idx % SEGMENT_COLORS.length],
+      }))
+      .filter((item) => item.val > 0);
+
+    const gapLen = activeSlices.length > 1 ? 1.4 : 0;
+    let cumulativeLen = 0;
+
+    const totalClass = isExact100
+      ? 'text-[#D4AF37]'
+      : isOver
+      ? 'text-red-400'
+      : 'text-zinc-100';
+
+    const statusLine = isExact100
+      ? copy.donutExact
+      : isOver
+      ? `${copy.donutExcessPrefix}${formatShareNum(safeTotal - 100)}%`
+      : `${copy.donutDeficitPrefix}${formatShareNum(100 - safeTotal)}%`;
+
+    const statusClass = isExact100
+      ? 'text-emerald-400'
+      : isOver
+      ? 'text-red-400'
+      : 'text-zinc-400';
 
     return (
-      <div className="space-y-1.5">
-        <div className="flex items-center justify-between gap-2 text-[11px]">
-          <span className="text-zinc-400">{label}</span>
-          <span
-            className={`font-mono font-semibold tabular-nums ${
-              isExact100 ? 'text-emerald-400' : 'text-red-400'
-            }`}
+      <div className="flex items-center gap-4 px-4 py-3.5">
+        <div className="relative h-[108px] w-[108px] shrink-0">
+          <svg
+            viewBox="0 0 128 128"
+            className="h-full w-full"
+            role="img"
+            aria-label={`${title}: ${formatShareNum(safeTotal)}%`}
           >
-            {total.toFixed(1)}%
-          </span>
+            {/* Subtle outer hair-ring */}
+            <circle
+              cx="64"
+              cy="64"
+              r="55"
+              fill="none"
+              stroke="#D4AF37"
+              strokeOpacity="0.14"
+              strokeWidth="0.75"
+            />
+            {/* Base track ring */}
+            <circle
+              cx="64"
+              cy="64"
+              r={radius}
+              fill="none"
+              stroke="#1C1C21"
+              strokeWidth="11"
+            />
+            {/* Active collaborator arcs */}
+            <g transform="rotate(-90 64 64)">
+              {activeSlices.map((slice) => {
+                const rawLen = (slice.val / scaleBase) * circumference;
+                const drawLen = Math.max(0, rawLen - gapLen);
+                const dashOffset = -cumulativeLen;
+                cumulativeLen += rawLen;
+                return (
+                  <circle
+                    key={slice.id}
+                    cx="64"
+                    cy="64"
+                    r={radius}
+                    fill="none"
+                    stroke={slice.color}
+                    strokeWidth="11"
+                    strokeLinecap="butt"
+                    strokeDasharray={`${drawLen.toFixed(2)} ${circumference.toFixed(2)}`}
+                    strokeDashoffset={dashOffset.toFixed(2)}
+                    style={
+                      shouldReduceMotion
+                        ? undefined
+                        : {
+                            transition:
+                              'stroke-dasharray 260ms cubic-bezier(0.16, 1, 0.3, 1), stroke-dashoffset 260ms cubic-bezier(0.16, 1, 0.3, 1)',
+                          }
+                    }
+                  >
+                    <title>{`${slice.name}: ${formatShareNum(slice.val)}%`}</title>
+                  </circle>
+                );
+              })}
+            </g>
+          </svg>
+
+          {/* Center percentage readout */}
+          <div className="pointer-events-none absolute inset-0 flex flex-col items-center justify-center text-center">
+            <span className={`font-mono text-base font-bold tabular-nums ${totalClass}`}>
+              {formatShareNum(safeTotal)}%
+            </span>
+            <span className={`font-mono text-[9px] font-medium tabular-nums ${statusClass}`}>
+              {statusLine}
+            </span>
+          </div>
         </div>
-        <div className="flex h-2 w-full overflow-hidden rounded-full bg-zinc-900">
-          {collaborators.map((c, idx) => {
-            const val = Math.max(0, getValue(c));
-            if (val <= 0) return null;
-            const widthPct = (val / scaleBase) * 100;
-            return (
-              <div
-                key={c.id}
-                title={`${c.name.trim() || `${copy.collabFallback}${idx + 1}`}: ${val}%`}
-                style={{
-                  width: `${widthPct}%`,
-                  backgroundColor: SEGMENT_COLORS[idx % SEGMENT_COLORS.length],
-                }}
-                className="h-full border-r border-[#0E0E11] last:border-r-0 transition-all duration-200"
-              />
-            );
-          })}
+
+        <div className="min-w-0 flex-1 space-y-1.5">
+          <div className="flex items-baseline justify-between gap-2 border-b border-zinc-800/80 pb-1">
+            <span className="text-xs font-semibold text-white">{title}</span>
+            <span className="font-mono text-[11px] text-zinc-500 tabular-nums">100%</span>
+          </div>
+
+          <div className="space-y-1">
+            {collaborators.map((c, idx) => {
+              const val = Math.max(0, Number.isFinite(getValue(c)) ? getValue(c) : 0);
+              const label = c.name.trim() || `${copy.collabFallback}${idx + 1}`;
+              return (
+                <div
+                  key={c.id}
+                  className="flex items-center justify-between gap-2 text-[11px]"
+                >
+                  <span className="inline-flex min-w-0 items-center gap-1.5 text-zinc-300">
+                    <span
+                      className="h-2 w-2 shrink-0 rounded-[2px]"
+                      style={{ backgroundColor: SEGMENT_COLORS[idx % SEGMENT_COLORS.length] }}
+                    />
+                    <span className="truncate">{label}</span>
+                  </span>
+                  <span className="font-mono font-semibold text-zinc-200 tabular-nums shrink-0">
+                    {formatShareNum(val)}%
+                  </span>
+                </div>
+              );
+            })}
+          </div>
         </div>
       </div>
     );
   };
 
   return (
-    <div className="space-y-3 rounded-lg border border-zinc-800/80 bg-[#0A0A0D] p-3.5">
-      {renderTrack(copy.livePubTrack, totalPublishing, (c) => c.publishingShare)}
-      {renderTrack(copy.liveMasterTrack, totalMaster, (c) => c.masterShare)}
-
-      {/* Subtle collaborator color key */}
-      <div className="flex flex-wrap items-center gap-x-3 gap-y-1 pt-0.5 text-[10px] text-zinc-400">
-        {collaborators.map((c, idx) => (
-          <span key={c.id} className="inline-flex items-center gap-1.5 truncate max-w-[140px]">
-            <span
-              className="h-2 w-2 shrink-0 rounded-xs"
-              style={{ backgroundColor: SEGMENT_COLORS[idx % SEGMENT_COLORS.length] }}
-            />
-            <span className="truncate">
-              {c.name.trim() || `${copy.collabFallback}${idx + 1}`}
-            </span>
-          </span>
-        ))}
+    <div className="rounded-lg border border-zinc-800/80 bg-[#08080B]">
+      <div className="grid grid-cols-1 divide-y divide-zinc-800/80 md:grid-cols-2 md:divide-x md:divide-y-0">
+        {renderDonut(copy.livePubTrack, totalPublishing, (c) => c.publishingShare)}
+        {renderDonut(copy.liveMasterTrack, totalMaster, (c) => c.masterShare)}
       </div>
     </div>
   );

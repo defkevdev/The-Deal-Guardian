@@ -1,19 +1,14 @@
-import { useEffect, useState } from 'react';
+import { Suspense, lazy, useEffect, useRef, useState } from 'react';
 import {
   AnimatePresence,
   MotionConfig,
   motion,
   useReducedMotion,
   useScroll,
-  useSpring,
 } from 'motion/react';
-import { BookOpen, Instagram, ExternalLink, Copy, Check, X, BarChart3, Globe, Scale } from 'lucide-react';
+import { BookOpen, Instagram, Youtube, ExternalLink, Copy, Check, X, BarChart3, Globe, Scale, Loader2 } from 'lucide-react';
 import { WelcomeScreen } from './components/WelcomeScreen';
-import { HomePage, GuideSection } from './components/HomePage';
-import { ContractScanner } from './components/ContractScanner';
-import { AnalysisReport } from './components/AnalysisReport';
-import { SplitSheetGenerator } from './components/SplitSheetGenerator';
-import { AnalyticsDashboard } from './components/AnalyticsDashboard';
+import type { GuideSection } from './components/HomePage';
 import { ErrorBoundary } from './components/ErrorBoundary';
 import { HelpChatbot } from './components/HelpChatbot';
 import { SupportDonationWidget } from './components/SupportDonationWidget';
@@ -21,6 +16,40 @@ import { ContractAnalysis } from './types';
 import { bootstrapGoogleAnalytics, trackUsageEvent } from './services/analytics';
 import { LanguageProvider, useLanguage } from './i18n/LanguageContext';
 import type { Locale } from './i18n/translations';
+import {
+  clearAllVaultEntries,
+  loadVaultEntries,
+  removeVaultEntryById,
+  saveScanToVault,
+  VaultScanEntry,
+} from './utils/localVault';
+
+const HomePage = lazy(() =>
+  import('./components/HomePage').then((m) => ({ default: m.HomePage }))
+);
+const ContractScanner = lazy(() =>
+  import('./components/ContractScanner').then((m) => ({ default: m.ContractScanner }))
+);
+const AnalysisReport = lazy(() =>
+  import('./components/AnalysisReport').then((m) => ({ default: m.AnalysisReport }))
+);
+const SplitSheetGenerator = lazy(() =>
+  import('./components/SplitSheetGenerator').then((m) => ({ default: m.SplitSheetGenerator }))
+);
+const AnalyticsDashboard = lazy(() =>
+  import('./components/AnalyticsDashboard').then((m) => ({ default: m.AnalyticsDashboard }))
+);
+
+function fastHash(input: string): string {
+  let h1 = 0x811c9dc5;
+  let h2 = 0xdeadbeef;
+  for (let i = 0; i < input.length; i++) {
+    const ch = input.charCodeAt(i);
+    h1 = Math.imul(h1 ^ ch, 0x01000193);
+    h2 = Math.imul(h2 ^ ch, 0x85ebca6b);
+  }
+  return `${input.length}:${(h1 >>> 0).toString(16)}:${(h2 >>> 0).toString(16)}`;
+}
 
 type ActiveTab = 'welcome' | 'home' | 'scanner' | 'split-sheet' | 'dashboard';
 
@@ -55,18 +84,64 @@ function AppContent() {
   const [isAnalyzing, setIsAnalyzing] = useState(false);
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
   const [analysis, setAnalysis] = useState<ContractAnalysis | null>(null);
+  const [vaultEntries, setVaultEntries] = useState<VaultScanEntry[]>(() => loadVaultEntries());
+  const [activeVaultId, setActiveVaultId] = useState<string | null>(null);
+  const [vaultFileName, setVaultFileName] = useState<string | undefined>(undefined);
   const [guideSection, setGuideSection] = useState<GuideSection>('scanner');
   const [isContactOpen, setIsContactOpen] = useState(false);
   const [isTosOpen, setIsTosOpen] = useState(false);
-  const [copiedContactEmail, setCopiedContactEmail] = useState(false);
+  const [copiedContactKey, setCopiedContactKey] = useState<'instagram' | 'youtube' | null>(null);
+  const [preSignCheckedIds, setPreSignCheckedIds] = useState<string[]>(() => {
+    try {
+      const saved = window.localStorage.getItem('tdg_presign_checked_v1');
+      if (saved) {
+        const parsed = JSON.parse(saved);
+        if (Array.isArray(parsed)) {
+          return parsed.filter((item): item is string => typeof item === 'string');
+        }
+      }
+    } catch {
+      // Ignore storage failures
+    }
+    return [];
+  });
+
+  const handleTogglePreSignItem = (id: string) => {
+    setPreSignCheckedIds((prev) => {
+      const next = prev.includes(id) ? prev.filter((item) => item !== id) : [...prev, id];
+      try {
+        window.localStorage.setItem('tdg_presign_checked_v1', JSON.stringify(next));
+      } catch {
+        // Ignore storage failures
+      }
+      return next;
+    });
+  };
+
+  const handleResetPreSignChecklist = () => {
+    setPreSignCheckedIds([]);
+    try {
+      window.localStorage.removeItem('tdg_presign_checked_v1');
+    } catch {
+      // Ignore storage failures
+    }
+  };
 
   const shouldReduceMotion = useReducedMotion();
   const { scrollYProgress } = useScroll();
-  const scrollScaleX = useSpring(scrollYProgress, {
-    stiffness: 260,
-    damping: 32,
-    mass: 0.3,
-  });
+  const analyzeInFlightRef = useRef(false);
+  const analyzeAbortRef = useRef<AbortController | null>(null);
+  const analyzeCacheRef = useRef<Map<string, ContractAnalysis>>(new Map());
+  const copyTimerRef = useRef<number | null>(null);
+  const guideScrollTimerRef = useRef<number | null>(null);
+
+  useEffect(() => {
+    return () => {
+      analyzeAbortRef.current?.abort();
+      if (copyTimerRef.current !== null) window.clearTimeout(copyTimerRef.current);
+      if (guideScrollTimerRef.current !== null) window.clearTimeout(guideScrollTimerRef.current);
+    };
+  }, []);
 
   useEffect(() => {
     let active = true;
@@ -93,13 +168,14 @@ function AppContent() {
   }, [isContactOpen, isTosOpen]);
 
   const INSTAGRAM_URL = 'https://www.instagram.com/gothboikev/';
+  const YOUTUBE_URL = 'https://www.youtube.com/@TDGapp';
 
-  const handleCopyContactLink = async () => {
+  const handleCopyContactLink = async (key: 'instagram' | 'youtube', url: string) => {
     try {
-      await navigator.clipboard.writeText(INSTAGRAM_URL);
+      await navigator.clipboard.writeText(url);
     } catch {
       const textarea = document.createElement('textarea');
-      textarea.value = INSTAGRAM_URL;
+      textarea.value = url;
       textarea.style.position = 'fixed';
       textarea.style.opacity = '0';
       document.body.appendChild(textarea);
@@ -107,8 +183,12 @@ function AppContent() {
       document.execCommand('copy');
       document.body.removeChild(textarea);
     }
-    setCopiedContactEmail(true);
-    window.setTimeout(() => setCopiedContactEmail(false), 2500);
+    setCopiedContactKey(key);
+    if (copyTimerRef.current !== null) window.clearTimeout(copyTimerRef.current);
+    copyTimerRef.current = window.setTimeout(() => {
+      copyTimerRef.current = null;
+      setCopiedContactKey((prev) => (prev === key ? null : prev));
+    }, 2500);
   };
 
   const goToWelcomeTop = () => {
@@ -135,7 +215,9 @@ function AppContent() {
     }
     setGuideSection(section);
     setActiveTab('home');
-    window.setTimeout(() => {
+    if (guideScrollTimerRef.current !== null) window.clearTimeout(guideScrollTimerRef.current);
+    guideScrollTimerRef.current = window.setTimeout(() => {
+      guideScrollTimerRef.current = null;
       const el = document.getElementById('user-guide-section');
       if (el) {
         el.scrollIntoView({ behavior: 'smooth', block: 'start' });
@@ -155,10 +237,39 @@ function AppContent() {
   };
 
   const handleAnalyze = async () => {
+    if (analyzeInFlightRef.current) return;
+
+    const trimmedContract = contractText.trim();
+    const fingerprint = `${locale}:${fastHash(trimmedContract)}:${uploadedFile?.name || ''}:${
+      uploadedFile?.base64 ? fastHash(uploadedFile.base64) : '0'
+    }`;
+
+    const cached = analyzeCacheRef.current.get(fingerprint);
+    if (cached) {
+      setErrorMessage(null);
+      const saved = saveScanToVault({
+        fingerprint,
+        locale,
+        sourceType: uploadedFile ? 'pdf' : 'text',
+        fileName: uploadedFile?.name,
+        contractText: trimmedContract,
+        analysis: cached,
+      });
+      setVaultEntries(saved.entries);
+      setActiveVaultId(saved.savedEntry.id);
+      setVaultFileName(undefined);
+      setAnalysis(cached);
+      window.scrollTo({ top: 0, behavior: 'smooth' });
+      return;
+    }
+
+    analyzeInFlightRef.current = true;
     setErrorMessage(null);
     setIsAnalyzing(true);
 
+    analyzeAbortRef.current?.abort();
     const controller = new AbortController();
+    analyzeAbortRef.current = controller;
     const timeoutId = window.setTimeout(() => controller.abort(), 50_000);
 
     try {
@@ -167,7 +278,7 @@ function AppContent() {
         headers: { 'Content-Type': 'application/json' },
         signal: controller.signal,
         body: JSON.stringify({
-          contractText: contractText.trim() || undefined,
+          contractText: trimmedContract || undefined,
           fileBase64: uploadedFile?.base64 || undefined,
           fileName: uploadedFile?.name || undefined,
           mimeType: uploadedFile?.mimeType || undefined,
@@ -191,7 +302,26 @@ function AppContent() {
         return;
       }
 
-      setAnalysis(payload as ContractAnalysis);
+      const result = payload as ContractAnalysis;
+      if (analyzeCacheRef.current.size >= 12) {
+        const oldestKey = analyzeCacheRef.current.keys().next().value;
+        if (oldestKey) analyzeCacheRef.current.delete(oldestKey);
+      }
+      analyzeCacheRef.current.set(fingerprint, result);
+
+      const saved = saveScanToVault({
+        fingerprint,
+        locale,
+        sourceType: uploadedFile ? 'pdf' : 'text',
+        fileName: uploadedFile?.name,
+        contractText: trimmedContract,
+        analysis: result,
+      });
+      setVaultEntries(saved.entries);
+      setActiveVaultId(saved.savedEntry.id);
+      setVaultFileName(undefined);
+
+      setAnalysis(result);
       void trackUsageEvent(
         'contract_scan',
         'scanner',
@@ -207,15 +337,45 @@ function AppContent() {
       }
     } finally {
       window.clearTimeout(timeoutId);
+      if (analyzeAbortRef.current === controller) {
+        analyzeAbortRef.current = null;
+      }
+      analyzeInFlightRef.current = false;
       setIsAnalyzing(false);
     }
   };
 
+  const handleOpenVaultEntry = (entry: VaultScanEntry) => {
+    setErrorMessage(null);
+    setUploadedFile(null);
+    setContractText(entry.sourceType === 'text' ? entry.contractExcerpt || '' : '');
+    setVaultFileName(entry.fileName);
+    setAnalysis(entry.analysis);
+    setActiveVaultId(entry.id);
+    setActiveTab('scanner');
+    window.scrollTo({ top: 0, behavior: 'smooth' });
+  };
+
+  const handleRemoveVaultEntry = (id: string) => {
+    setVaultEntries(removeVaultEntryById(id));
+    if (activeVaultId === id) {
+      setActiveVaultId(null);
+    }
+  };
+
+  const handleClearVault = () => {
+    setVaultEntries(clearAllVaultEntries());
+    setActiveVaultId(null);
+  };
+
   const handleResetScan = () => {
+    analyzeAbortRef.current?.abort();
     setAnalysis(null);
     setErrorMessage(null);
     setContractText('');
     setUploadedFile(null);
+    setActiveVaultId(null);
+    setVaultFileName(undefined);
   };
 
   const currentViewKey =
@@ -235,7 +395,10 @@ function AppContent() {
     <MotionConfig reducedMotion="user">
       <div className="min-h-screen bg-[#09090B] text-zinc-100 studio-grid-bg flex flex-col">
         {/* 3-Zone Top Navigation Bar */}
-        <header className="no-print sticky top-0 z-40 border-b border-zinc-800/80 bg-[#09090B]/92 backdrop-blur-md">
+        <header
+          id="main-app-header"
+          className="no-print sticky top-0 z-40 border-b border-zinc-800/80 bg-[#09090B]/92 backdrop-blur-md"
+        >
           <div className="mx-auto flex max-w-[1320px] flex-wrap items-center justify-between gap-x-6 gap-y-3 px-4 py-3.5 sm:px-8 lg:flex-nowrap">
             {/* Zone 1: Single-line Brand Wordmark -> navigates to Welcome Tab */}
             <button
@@ -399,7 +562,7 @@ function AppContent() {
           {!shouldReduceMotion && (
             <motion.div
               aria-hidden="true"
-              style={{ scaleX: scrollScaleX }}
+              style={{ scaleX: scrollYProgress }}
               className="pointer-events-none h-[1.5px] w-full origin-left bg-[#D4AF37]/65"
             />
           )}
@@ -427,48 +590,77 @@ function AppContent() {
               exit="exit"
               transition={{ duration: 0.22, ease: [0.16, 1, 0.3, 1] }}
             >
-              {activeTab === 'welcome' ? (
-                <WelcomeScreen onStart={() => goToTab('home')} />
-              ) : activeTab === 'home' ? (
-                <HomePage
-                  initialGuideSection={guideSection}
-                  onGoToScanner={() => goToTab('scanner')}
-                  onGoToSplitSheet={() => goToTab('split-sheet')}
-                />
-              ) : activeTab === 'scanner' ? (
-                analysis ? (
-                  <AnalysisReport
-                    analysis={analysis}
-                    fileName={uploadedFile?.name}
-                    onReset={handleResetScan}
-                    onOpenGuide={() => goToGuideSection('scanner')}
+              <Suspense
+                fallback={
+                  <div
+                    className="mx-auto flex min-h-[45vh] max-w-[1060px] items-center justify-center"
+                    aria-busy="true"
+                  >
+                    <div className="inline-flex h-11 w-11 items-center justify-center rounded-xl border border-zinc-800 bg-[#111114]">
+                      <Loader2 className="h-5 w-5 animate-spin text-[#D4AF37]" aria-hidden="true" />
+                    </div>
+                  </div>
+                }
+              >
+                {activeTab === 'welcome' ? (
+                  <WelcomeScreen onStart={() => goToTab('home')} />
+                ) : activeTab === 'home' ? (
+                  <HomePage
+                    initialGuideSection={guideSection}
+                    onGoToScanner={() => goToTab('scanner')}
+                    onGoToSplitSheet={() => goToTab('split-sheet')}
                   />
-                ) : (
-                  <ContractScanner
+                ) : activeTab === 'scanner' ? (
+                  analysis ? (
+                    <AnalysisReport
+                      analysis={analysis}
+                      fileName={uploadedFile?.name || vaultFileName}
+                      contractText={contractText}
+                      onReset={handleResetScan}
+                      onOpenGuide={() => goToGuideSection('scanner')}
+                      preSignCheckedIds={preSignCheckedIds}
+                      onTogglePreSignItem={handleTogglePreSignItem}
+                      onResetPreSignChecklist={handleResetPreSignChecklist}
+                      vaultEntries={vaultEntries}
+                      activeVaultId={activeVaultId}
+                      onOpenVaultEntry={handleOpenVaultEntry}
+                      onRemoveVaultEntry={handleRemoveVaultEntry}
+                      onClearVault={handleClearVault}
+                    />
+                  ) : (
+                    <ContractScanner
+                      contractText={contractText}
+                      onContractTextChange={setContractText}
+                      uploadedFile={uploadedFile}
+                      onFileChange={setUploadedFile}
+                      isAnalyzing={isAnalyzing}
+                      errorMessage={errorMessage}
+                      onAnalyze={handleAnalyze}
+                      onOpenGuide={() => goToGuideSection('scanner')}
+                      vaultEntries={vaultEntries}
+                      onOpenVaultEntry={handleOpenVaultEntry}
+                      onRemoveVaultEntry={handleRemoveVaultEntry}
+                      onClearVault={handleClearVault}
+                    />
+                  )
+                ) : activeTab === 'split-sheet' ? (
+                  <SplitSheetGenerator
+                    onOpenGuide={() => goToGuideSection('split-sheet')}
                     contractText={contractText}
                     onContractTextChange={setContractText}
                     uploadedFile={uploadedFile}
-                    onFileChange={setUploadedFile}
-                    isAnalyzing={isAnalyzing}
-                    errorMessage={errorMessage}
-                    onAnalyze={handleAnalyze}
-                    onOpenGuide={() => goToGuideSection('scanner')}
+                    analysis={analysis}
+                    onGoToScanner={() => goToTab('scanner')}
+                    preSignCheckedIds={preSignCheckedIds}
+                    onTogglePreSignItem={handleTogglePreSignItem}
+                    onResetPreSignChecklist={handleResetPreSignChecklist}
                   />
-                )
-              ) : activeTab === 'split-sheet' ? (
-                <SplitSheetGenerator
-                  onOpenGuide={() => goToGuideSection('split-sheet')}
-                  contractText={contractText}
-                  onContractTextChange={setContractText}
-                  uploadedFile={uploadedFile}
-                  analysis={analysis}
-                  onGoToScanner={() => goToTab('scanner')}
-                />
-              ) : (
-                <ErrorBoundary>
-                  <AnalyticsDashboard />
-                </ErrorBoundary>
-              )}
+                ) : (
+                  <ErrorBoundary>
+                    <AnalyticsDashboard />
+                  </ErrorBoundary>
+                )}
+              </Suspense>
             </motion.div>
           </AnimatePresence>
         </main>
@@ -528,7 +720,7 @@ function AppContent() {
                 animate={{ opacity: 1, scale: 1, y: 0 }}
                 exit={shouldReduceMotion ? { opacity: 0 } : { opacity: 0, scale: 0.97, y: 6 }}
                 transition={{ duration: 0.18, ease: [0.16, 1, 0.3, 1] }}
-                className="w-full max-w-md rounded-xl border border-zinc-800 bg-[#111114] p-6 shadow-2xl space-y-5"
+                className="w-full max-w-md max-h-[85vh] overflow-y-auto rounded-xl border border-zinc-800 bg-[#111114] p-6 shadow-2xl space-y-5"
               >
                 <div className="flex items-start justify-between gap-4">
                   <div className="space-y-1">
@@ -552,11 +744,13 @@ function AppContent() {
                   </button>
                 </div>
 
-                <div className="rounded-lg border border-zinc-800 bg-[#09090B] p-4 space-y-2">
-                  <span className="text-xs font-medium text-zinc-500">
-                    {t.contactModal.emailLabel}
-                  </span>
-                  <div className="space-y-1">
+                {/* Instagram Card */}
+                <div className="rounded-lg border border-zinc-800 bg-[#09090B] p-4 space-y-3">
+                  <div className="space-y-1.5">
+                    <span className="inline-flex items-center gap-1.5 text-xs font-medium text-zinc-500">
+                      <Instagram className="h-3.5 w-3.5 text-[#D4AF37]" aria-hidden="true" />
+                      {t.contactModal.emailLabel}
+                    </span>
                     <p className="text-sm font-semibold text-white">
                       @gothboikev (Kevin){' '}
                       <span className="font-normal text-[#D4AF37]">
@@ -572,41 +766,100 @@ function AppContent() {
                       {INSTAGRAM_URL}
                     </a>
                   </div>
+
+                  <div className="flex flex-wrap items-center gap-2">
+                    <a
+                      href={INSTAGRAM_URL}
+                      target="_blank"
+                      rel="noopener noreferrer"
+                      className="studio-cta flex flex-1 items-center justify-center gap-2 rounded-lg bg-[#D4AF37] px-3.5 py-2 text-xs font-bold text-zinc-950 hover:bg-[#E5C158] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#D4AF37] whitespace-nowrap"
+                    >
+                      <Instagram className="h-4 w-4" aria-hidden="true" />
+                      <span>{t.contactModal.sendEmail}</span>
+                      <ExternalLink className="h-3.5 w-3.5" aria-hidden="true" />
+                    </a>
+
+                    <button
+                      type="button"
+                      onClick={() => handleCopyContactLink('instagram', INSTAGRAM_URL)}
+                      className={`studio-btn-secondary inline-flex items-center justify-center gap-1.5 rounded-lg border px-3.5 py-2 text-xs font-semibold focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#D4AF37] whitespace-nowrap shrink-0 ${
+                        copiedContactKey === 'instagram'
+                          ? 'border-emerald-500/60 bg-emerald-950/40 text-emerald-300'
+                          : 'border-zinc-700 bg-zinc-900 text-zinc-200 hover:border-[#D4AF37]/60 hover:text-white'
+                      }`}
+                    >
+                      {copiedContactKey === 'instagram' ? (
+                        <>
+                          <Check className="h-3.5 w-3.5" aria-hidden="true" />
+                          <span>{t.contactModal.copiedEmail}</span>
+                        </>
+                      ) : (
+                        <>
+                          <Copy className="h-3.5 w-3.5 text-[#D4AF37]" aria-hidden="true" />
+                          <span>{t.contactModal.copyEmail}</span>
+                        </>
+                      )}
+                    </button>
+                  </div>
                 </div>
 
-                <div className="flex flex-wrap items-center gap-2.5">
-                  <a
-                    href={INSTAGRAM_URL}
-                    target="_blank"
-                    rel="noopener noreferrer"
-                    className="studio-cta flex flex-1 items-center justify-center gap-2 rounded-lg bg-[#D4AF37] px-4 py-2.5 text-xs font-bold text-zinc-950 hover:bg-[#E5C158] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#D4AF37] whitespace-nowrap"
-                  >
-                    <Instagram className="h-4 w-4" aria-hidden="true" />
-                    <span>{t.contactModal.sendEmail}</span>
-                    <ExternalLink className="h-3.5 w-3.5" aria-hidden="true" />
-                  </a>
+                {/* YouTube Card */}
+                <div className="rounded-lg border border-zinc-800 bg-[#09090B] p-4 space-y-3">
+                  <div className="space-y-1.5">
+                    <span className="inline-flex items-center gap-1.5 text-xs font-medium text-zinc-500">
+                      <Youtube className="h-3.5 w-3.5 text-[#D4AF37]" aria-hidden="true" />
+                      {t.contactModal.youtubeLabel}
+                    </span>
+                    <p className="text-sm font-semibold text-white">
+                      @TDGapp{' '}
+                      <span className="font-normal text-[#D4AF37]">
+                        {t.contactModal.youtubeBadge}
+                      </span>
+                    </p>
+                    <a
+                      href={YOUTUBE_URL}
+                      target="_blank"
+                      rel="noopener noreferrer"
+                      className="block break-all font-mono text-xs text-zinc-400 underline-offset-4 hover:text-[#D4AF37] hover:underline"
+                    >
+                      {YOUTUBE_URL}
+                    </a>
+                  </div>
 
-                  <button
-                    type="button"
-                    onClick={handleCopyContactLink}
-                    className={`studio-btn-secondary inline-flex items-center justify-center gap-2 rounded-lg border px-4 py-2.5 text-xs font-semibold focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#D4AF37] whitespace-nowrap shrink-0 ${
-                      copiedContactEmail
-                        ? 'border-emerald-500/60 bg-emerald-950/40 text-emerald-300'
-                        : 'border-zinc-700 bg-zinc-900 text-zinc-200 hover:border-[#D4AF37]/60 hover:text-white'
-                    }`}
-                  >
-                    {copiedContactEmail ? (
-                      <>
-                        <Check className="h-4 w-4" aria-hidden="true" />
-                        <span>{t.contactModal.copiedEmail}</span>
-                      </>
-                    ) : (
-                      <>
-                        <Copy className="h-4 w-4 text-[#D4AF37]" aria-hidden="true" />
-                        <span>{t.contactModal.copyEmail}</span>
-                      </>
-                    )}
-                  </button>
+                  <div className="flex flex-wrap items-center gap-2">
+                    <a
+                      href={YOUTUBE_URL}
+                      target="_blank"
+                      rel="noopener noreferrer"
+                      className="studio-cta flex flex-1 items-center justify-center gap-2 rounded-lg border border-[#D4AF37]/50 bg-[#D4AF37]/15 px-3.5 py-2 text-xs font-bold text-[#E5C158] hover:bg-[#D4AF37]/25 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#D4AF37] whitespace-nowrap"
+                    >
+                      <Youtube className="h-4 w-4" aria-hidden="true" />
+                      <span>{t.contactModal.openYoutube}</span>
+                      <ExternalLink className="h-3.5 w-3.5" aria-hidden="true" />
+                    </a>
+
+                    <button
+                      type="button"
+                      onClick={() => handleCopyContactLink('youtube', YOUTUBE_URL)}
+                      className={`studio-btn-secondary inline-flex items-center justify-center gap-1.5 rounded-lg border px-3.5 py-2 text-xs font-semibold focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#D4AF37] whitespace-nowrap shrink-0 ${
+                        copiedContactKey === 'youtube'
+                          ? 'border-emerald-500/60 bg-emerald-950/40 text-emerald-300'
+                          : 'border-zinc-700 bg-zinc-900 text-zinc-200 hover:border-[#D4AF37]/60 hover:text-white'
+                      }`}
+                    >
+                      {copiedContactKey === 'youtube' ? (
+                        <>
+                          <Check className="h-3.5 w-3.5" aria-hidden="true" />
+                          <span>{t.contactModal.copiedEmail}</span>
+                        </>
+                      ) : (
+                        <>
+                          <Copy className="h-3.5 w-3.5 text-[#D4AF37]" aria-hidden="true" />
+                          <span>{t.contactModal.copyEmail}</span>
+                        </>
+                      )}
+                    </button>
+                  </div>
                 </div>
               </motion.div>
             </motion.div>

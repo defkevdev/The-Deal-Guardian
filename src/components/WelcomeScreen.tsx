@@ -7,7 +7,7 @@ interface WelcomeScreenProps {
   onStart: () => void;
 }
 
-const TDG_LOGO_SRC = '/assets/aistudio/______________TDG________________9163fdaa.png';
+const TDG_LOGO_SRC = '/assets/tdg-crest.png';
 
 export const WelcomeScreen: React.FC<WelcomeScreenProps> = ({ onStart }) => {
   const shouldReduceMotion = useReducedMotion();

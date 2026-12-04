@@ -1,4 +1,4 @@
-import React, { useEffect, useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { motion } from 'motion/react';
 import { onAuthStateChanged, signInWithPopup, signOut, User } from 'firebase/auth';
 import { doc, getDoc } from 'firebase/firestore';
@@ -89,12 +89,15 @@ export const AnalyticsDashboard: React.FC = () => {
   const [gaSaveMessage, setGaSaveMessage] = useState<string | null>(null);
   const [gaErrorMessage, setGaErrorMessage] = useState<string | null>(null);
 
+  const didLoadGaSettingsRef = useRef(false);
+
   useEffect(() => {
     const unsubscribe = onAuthStateChanged(auth, async (currentUser) => {
       setUser(currentUser);
       setAuthError(null);
 
       if (!currentUser) {
+        didLoadGaSettingsRef.current = false;
         setIsAdminUser(false);
         setAuthReady(true);
         return;
@@ -123,6 +126,11 @@ export const AnalyticsDashboard: React.FC = () => {
     return () => unsubscribe();
   }, []);
 
+  const eventQueryLimit =
+    timeRange === 'today' ? 150 : timeRange === '7d' ? 350 : timeRange === '30d' ? 600 : 800;
+  const donationQueryLimit =
+    timeRange === 'today' ? 50 : timeRange === '7d' ? 100 : timeRange === '30d' ? 150 : 200;
+
   useEffect(() => {
     if (!authReady || !isAdminUser) {
       setEvents([]);
@@ -143,7 +151,8 @@ export const AnalyticsDashboard: React.FC = () => {
       (err) => {
         setDataError(err.message);
         setIsLoadingEvents(false);
-      }
+      },
+      eventQueryLimit
     );
 
     const unsubscribeDonations = subscribeToDonations(
@@ -154,25 +163,29 @@ export const AnalyticsDashboard: React.FC = () => {
       (err) => {
         setDonationError(err.message);
         setIsLoadingDonations(false);
-      }
+      },
+      donationQueryLimit
     );
 
-    fetchAnalyticsSettings()
-      .then((id) => {
-        const envFallback = (import.meta.env.VITE_GA_MEASUREMENT_ID || '').trim();
-        const effective = id || envFallback;
-        setGaIdInput(effective);
-        setSavedGaId(effective);
-      })
-      .catch(() => {
-        // Ignore if settings doc not yet created
-      });
+    if (!didLoadGaSettingsRef.current) {
+      didLoadGaSettingsRef.current = true;
+      fetchAnalyticsSettings()
+        .then((id) => {
+          const envFallback = (import.meta.env.VITE_GA_MEASUREMENT_ID || '').trim();
+          const effective = id || envFallback;
+          setGaIdInput(effective);
+          setSavedGaId(effective);
+        })
+        .catch(() => {
+          // Ignore if settings doc not yet created
+        });
+    }
 
     return () => {
       unsubscribe();
       unsubscribeDonations();
     };
-  }, [authReady, isAdminUser]);
+  }, [authReady, isAdminUser, eventQueryLimit, donationQueryLimit]);
 
   const handleGoogleSignIn = async () => {
     setAuthError(null);

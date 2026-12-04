@@ -1,7 +1,7 @@
 import type { SplitSheetData } from '../types';
 import type { TranslationBundle } from '../i18n/translations';
 
-const TDG_LOGO_SRC = '/assets/aistudio/______________TDG________________9163fdaa.png';
+const TDG_LOGO_SRC = '/assets/tdg-crest.png';
 
 interface RenderSplitSheetImageParams {
   data: SplitSheetData;
@@ -123,10 +123,16 @@ export async function renderSplitSheetPng({
     throw new Error('Canvas 2D context unavailable');
   }
 
-  mCtx.font = '400 22px "Plus Jakarta Sans", "Noto Sans Thai", "Noto Sans SC", sans-serif';
-  const noteLines = data.notes.trim()
-    ? wrapTextLines(mCtx, data.notes.trim(), contentWidth)
-    : [];
+  let noteLines: string[] = [];
+  try {
+    mCtx.font = '400 22px "Plus Jakarta Sans", "Noto Sans Thai", "Noto Sans SC", sans-serif';
+    noteLines = data.notes.trim()
+      ? wrapTextLines(mCtx, data.notes.trim(), contentWidth)
+      : [];
+  } finally {
+    measureCanvas.width = 0;
+    measureCanvas.height = 0;
+  }
 
   const collabRowsHeight = data.collaborators.reduce((sum, c) => {
     let rowH = 92;
@@ -222,7 +228,7 @@ export async function renderSplitSheetPng({
   ctx.textBaseline = 'alphabetic';
   ctx.font = '600 18px "JetBrains Mono", monospace';
   ctx.fillStyle = '#B38B1D';
-  ctx.fillText(labels.docAgreementHeader.toUpperCase(), padX, y);
+  ctx.fillText(labels.docAgreementHeader, padX, y, contentWidth);
   y += 46;
 
   const songTitleText = data.songTitle.trim() || labels.docFallbackSongTitle;
@@ -398,8 +404,13 @@ export async function renderSplitSheetPng({
   const datePart = data.agreementDate || new Date().toISOString().split('T')[0];
   const fileName = `TDG-Split-Sheet-${rawTitle || 'track'}-${datePart}.png`;
 
-  return {
-    dataUrl: canvas.toDataURL('image/png'),
-    fileName,
-  };
+  try {
+    return {
+      dataUrl: canvas.toDataURL('image/png'),
+      fileName,
+    };
+  } finally {
+    canvas.width = 0;
+    canvas.height = 0;
+  }
 }

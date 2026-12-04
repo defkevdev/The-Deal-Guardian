@@ -77,7 +77,7 @@ service cloud.firestore {
         data.amount <= 10000000 &&
         data.slipDataUrl is string &&
         data.slipDataUrl.size() >= 50 &&
-        data.slipDataUrl.size() <= 350000 &&
+        data.slipDataUrl.size() <= 240000 &&
         data.slipDataUrl.matches('^data:image/(jpeg|png|webp);base64,[A-Za-z0-9+/=]+$') &&
         data.status == 'pending' &&
         data.dateKey is string &&

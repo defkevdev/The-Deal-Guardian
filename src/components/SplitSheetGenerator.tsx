@@ -1,4 +1,4 @@
-import React, { useEffect, useState } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import { AnimatePresence, motion } from 'motion/react';
 import {
   Plus,
@@ -18,6 +18,7 @@ import {
   FileCheck2,
   ShieldAlert,
   ArrowRight,
+  SlidersHorizontal,
 } from 'lucide-react';
 import {
   Collaborator,
@@ -32,6 +33,7 @@ import { TRANSLATIONS } from '../i18n/translations';
 import { LiveSplitProportionBar } from './LuxuryInfographics';
 import { renderSplitSheetPng } from '../utils/splitSheetImage';
 import { buildDeterministicSplitCheck } from '../utils/splitContractCheck';
+import { PreSignChecklist } from './PreSignChecklist';
 
 interface UploadedFileInfo {
   name: string;
@@ -47,9 +49,52 @@ interface SplitSheetGeneratorProps {
   uploadedFile?: UploadedFileInfo | null;
   analysis?: ContractAnalysis | null;
   onGoToScanner?: () => void;
+  preSignCheckedIds?: string[];
+  onTogglePreSignItem?: (id: string) => void;
+  onResetPreSignChecklist?: () => void;
 }
 
-const TDG_LOGO_SRC = '/assets/aistudio/______________TDG________________9163fdaa.png';
+const TDG_LOGO_SRC = '/assets/tdg-crest.png';
+const MAX_SPLIT_CONTRACT_CLIENT_CHARS = 16_000;
+
+function clampSplitContractClientText(raw: string): string {
+  const trimmed = raw.trim();
+  if (trimmed.length <= MAX_SPLIT_CONTRACT_CLIENT_CHARS) return trimmed;
+  const headLen = Math.floor(MAX_SPLIT_CONTRACT_CLIENT_CHARS * 0.78);
+  const tailLen = MAX_SPLIT_CONTRACT_CLIENT_CHARS - headLen - 64;
+  return `${trimmed.slice(0, headLen)}\n\n[...]\n\n${trimmed.slice(-Math.max(0, tailLen))}`;
+}
+
+function compactAnalysisForSplitPayload(analysis: ContractAnalysis | null) {
+  if (!analysis) return undefined;
+  return {
+    fairnessScore: analysis.fairnessScore,
+    verdictLabel: analysis.verdictLabel,
+    pillars: {
+      ownershipAndRights: {
+        riskLevel: analysis.pillars.ownershipAndRights.riskLevel,
+        summary: analysis.pillars.ownershipAndRights.summary.slice(0, 320),
+      },
+      moneyAndDeductions: {
+        riskLevel: analysis.pillars.moneyAndDeductions.riskLevel,
+        summary: analysis.pillars.moneyAndDeductions.summary.slice(0, 320),
+      },
+      controlAndLockIn: {
+        riskLevel: analysis.pillars.controlAndLockIn.riskLevel,
+        summary: analysis.pillars.controlAndLockIn.summary.slice(0, 320),
+      },
+    },
+    redFlags: analysis.redFlags.slice(0, 6).map((f) => ({
+      title: f.title,
+      clauseReference: f.clauseReference,
+      impact: f.impact.slice(0, 240),
+    })),
+    yellowFlags: analysis.yellowFlags.slice(0, 6).map((f) => ({
+      title: f.title,
+      clauseReference: f.clauseReference,
+    })),
+  };
+}
 
 const DEFAULT_NOTES_SET = new Set([
   TRANSLATIONS.th.splitSheet.defaultNotes,
@@ -110,13 +155,38 @@ export const SplitSheetGenerator: React.FC<SplitSheetGeneratorProps> = ({
   uploadedFile = null,
   analysis = null,
   onGoToScanner,
+  preSignCheckedIds,
+  onTogglePreSignItem,
+  onResetPreSignChecklist,
 }) => {
   const { locale, t } = useLanguage();
   const s = t.splitSheet;
 
+  const [localCheckedIds, setLocalCheckedIds] = useState<string[]>([]);
+  const activeCheckedIds = preSignCheckedIds ?? localCheckedIds;
+  const handleToggleChecklistItem = (id: string) => {
+    if (onTogglePreSignItem) {
+      onTogglePreSignItem(id);
+    } else {
+      setLocalCheckedIds((prev) =>
+        prev.includes(id) ? prev.filter((item) => item !== id) : [...prev, id]
+      );
+    }
+  };
+  const handleResetChecklist = () => {
+    if (onResetPreSignChecklist) {
+      onResetPreSignChecklist();
+    } else {
+      setLocalCheckedIds([]);
+    }
+  };
+
   const [data, setData] = useState<SplitSheetData>(() =>
     createInitialSplitSheet(s.rolePresets, s.defaultNotes)
   );
+  const [activeSmartPreset, setActiveSmartPreset] = useState<
+    'producer5050' | 'beatLease' | 'producerPoints' | 'threeWayCollab' | null
+  >(null);
   const [copiedSummary, setCopiedSummary] = useState(false);
   const [logoLoadFailed, setLogoLoadFailed] = useState(false);
   const [isGeneratingOverview, setIsGeneratingOverview] = useState(false);
@@ -129,6 +199,34 @@ export const SplitSheetGenerator: React.FC<SplitSheetGeneratorProps> = ({
   const [isCheckingContract, setIsCheckingContract] = useState(false);
   const [contractCheckResult, setContractCheckResult] =
     useState<SplitContractCheckResult | null>(null);
+
+  const checkInFlightRef = useRef(false);
+  const checkAbortRef = useRef<AbortController | null>(null);
+  const checkCacheRef = useRef<Map<string, SplitContractCheckResult>>(new Map());
+  const copyTimerRef = useRef<number | null>(null);
+  const scrollTimerRef = useRef<number | null>(null);
+  const mountedRef = useRef(true);
+
+  useEffect(() => {
+    mountedRef.current = true;
+    return () => {
+      mountedRef.current = false;
+      checkAbortRef.current?.abort();
+      if (copyTimerRef.current !== null) window.clearTimeout(copyTimerRef.current);
+      if (scrollTimerRef.current !== null) window.clearTimeout(scrollTimerRef.current);
+    };
+  }, []);
+
+  useEffect(() => {
+    if (!overviewImage) return;
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') {
+        setOverviewImage(null);
+      }
+    };
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  }, [overviewImage]);
 
   useEffect(() => {
     setLocalContractText(contractText);
@@ -168,6 +266,7 @@ export const SplitSheetGenerator: React.FC<SplitSheetGeneratorProps> = ({
   const isMasterValid = Math.abs(totalMaster - 100) < 0.01;
 
   const addCollaborator = (presetIndex?: number) => {
+    setActiveSmartPreset(null);
     const chosenRole =
       typeof presetIndex === 'number' && s.rolePresets[presetIndex]
         ? s.rolePresets[presetIndex]
@@ -188,7 +287,84 @@ export const SplitSheetGenerator: React.FC<SplitSheetGeneratorProps> = ({
     }));
   };
 
+  const applySmartPreset = (
+    presetId: 'producer5050' | 'beatLease' | 'producerPoints' | 'threeWayCollab'
+  ) => {
+    const presetMatrix: Record<
+      'producer5050' | 'beatLease' | 'producerPoints' | 'threeWayCollab',
+      Array<{ rolePresetIndex: number; pub: number; master: number }>
+    > = {
+      producer5050: [
+        { rolePresetIndex: 0, pub: 50, master: 50 },
+        { rolePresetIndex: 1, pub: 50, master: 50 },
+      ],
+      beatLease: [
+        { rolePresetIndex: 0, pub: 50, master: 100 },
+        { rolePresetIndex: 1, pub: 50, master: 0 },
+      ],
+      producerPoints: [
+        { rolePresetIndex: 0, pub: 50, master: 80 },
+        { rolePresetIndex: 1, pub: 50, master: 20 },
+      ],
+      threeWayCollab: [
+        { rolePresetIndex: 0, pub: 40, master: 40 },
+        { rolePresetIndex: 1, pub: 40, master: 40 },
+        { rolePresetIndex: 5, pub: 20, master: 20 },
+      ],
+    };
+
+    const baseTargets = presetMatrix[presetId];
+    setActiveSmartPreset(presetId);
+
+    setData((prev) => {
+      const producerRole = s.rolePresets[1] || 'Producer/Beatmaker';
+      const vocalistRole = s.rolePresets[0] || 'Vocalist';
+      const isSwappedPair =
+        baseTargets.length === 2 &&
+        prev.collaborators.length >= 2 &&
+        prev.collaborators[0].role === producerRole &&
+        prev.collaborators[1].role === vocalistRole;
+
+      const resolvedTargets = isSwappedPair
+        ? [baseTargets[1], baseTargets[0]]
+        : baseTargets;
+
+      const nextCollabs: Collaborator[] = resolvedTargets.map((target, idx) => {
+        const existing = prev.collaborators[idx];
+        const presetRole = s.rolePresets[target.rolePresetIndex] || vocalistRole;
+        return {
+          id:
+            existing?.id ||
+            `collab-${Date.now()}-${idx}-${Math.random().toString(36).slice(2, 6)}`,
+          name: existing?.name || '',
+          role: existing && isSwappedPair ? existing.role : presetRole,
+          contact: existing?.contact || '',
+          publishingShare: target.pub,
+          masterShare: target.master,
+        };
+      });
+
+      // Preserve any extra collaborators that already have user-entered name/contact, zeroing shares cleanly
+      for (let idx = resolvedTargets.length; idx < prev.collaborators.length; idx++) {
+        const extra = prev.collaborators[idx];
+        if (extra.name.trim() || extra.contact.trim()) {
+          nextCollabs.push({
+            ...extra,
+            publishingShare: 0,
+            masterShare: 0,
+          });
+        }
+      }
+
+      return {
+        ...prev,
+        collaborators: nextCollabs,
+      };
+    });
+  };
+
   const handleResetForm = () => {
+    setActiveSmartPreset(null);
     setData(createInitialSplitSheet(s.rolePresets, s.defaultNotes));
     setOverviewImage(null);
     setContractCheckResult(null);
@@ -203,7 +379,9 @@ export const SplitSheetGenerator: React.FC<SplitSheetGeneratorProps> = ({
     setShowContractCheck(true);
 
     if (scrollIntoView) {
-      window.setTimeout(() => {
+      if (scrollTimerRef.current !== null) window.clearTimeout(scrollTimerRef.current);
+      scrollTimerRef.current = window.setTimeout(() => {
+        scrollTimerRef.current = null;
         document
           .getElementById('split-contract-check-panel')
           ?.scrollIntoView({ behavior: 'smooth', block: 'nearest' });
@@ -215,7 +393,38 @@ export const SplitSheetGenerator: React.FC<SplitSheetGeneratorProps> = ({
       return;
     }
 
+    const trimmedDraft = effectiveContractText.trim();
+    const clampedContractDraft = trimmedDraft
+      ? clampSplitContractClientText(trimmedDraft)
+      : undefined;
+    const compactAnalysis = compactAnalysisForSplitPayload(analysis);
+
+    const fingerprint = JSON.stringify({
+      locale,
+      songTitle: data.songTitle,
+      artistProject: data.artistProject,
+      totalPublishing,
+      totalMaster,
+      collaborators: data.collaborators.map((c) => [c.name, c.role, c.publishingShare, c.masterShare]),
+      notes: data.notes,
+      textLen: trimmedDraft.length,
+      textSample: `${trimmedDraft.slice(0, 100)}|${trimmedDraft.slice(-100)}`,
+      fileName: uploadedFile?.name || '',
+      fileLen: uploadedFile?.base64?.length || 0,
+      verdict: analysis?.verdictLabel || '',
+      score: analysis?.fairnessScore ?? null,
+    });
+
+    const cached = checkCacheRef.current.get(fingerprint);
+    if (cached) {
+      setContractCheckResult(cached);
+      return;
+    }
+
+    if (checkInFlightRef.current) return;
+    checkInFlightRef.current = true;
     setIsCheckingContract(true);
+
     const fallbackResult = buildDeterministicSplitCheck({
       splitSheet: data,
       totalPublishing,
@@ -226,7 +435,9 @@ export const SplitSheetGenerator: React.FC<SplitSheetGeneratorProps> = ({
       locale,
     });
 
+    checkAbortRef.current?.abort();
     const controller = new AbortController();
+    checkAbortRef.current = controller;
     const timeoutId = window.setTimeout(() => controller.abort(), 35_000);
 
     try {
@@ -238,30 +449,49 @@ export const SplitSheetGenerator: React.FC<SplitSheetGeneratorProps> = ({
           splitSheet: data,
           totalPublishing,
           totalMaster,
-          contractText: effectiveContractText.trim() || undefined,
-          fileBase64: uploadedFile?.base64 || undefined,
-          mimeType: uploadedFile?.mimeType || undefined,
-          analysis: analysis || undefined,
+          contractText: clampedContractDraft,
+          fileBase64: !clampedContractDraft ? uploadedFile?.base64 || undefined : undefined,
+          mimeType: !clampedContractDraft ? uploadedFile?.mimeType || undefined : undefined,
+          analysis: compactAnalysis,
           language: locale,
         }),
       });
 
       const payload = await response.json().catch(() => null);
+      if (!mountedRef.current) return;
+
+      const resolvedResult: SplitContractCheckResult =
+        response.ok && payload && Array.isArray(payload.findings)
+          ? {
+              overallStatus: payload.overallStatus,
+              summary: payload.summary || fallbackResult.summary,
+              findings: payload.findings,
+              sourceLabel: fallbackResult.sourceLabel,
+            }
+          : fallbackResult;
+
       if (response.ok && payload && Array.isArray(payload.findings)) {
-        setContractCheckResult({
-          overallStatus: payload.overallStatus,
-          summary: payload.summary || fallbackResult.summary,
-          findings: payload.findings,
-          sourceLabel: fallbackResult.sourceLabel,
-        });
-      } else {
+        if (checkCacheRef.current.size >= 10) {
+          const oldest = checkCacheRef.current.keys().next().value;
+          if (oldest) checkCacheRef.current.delete(oldest);
+        }
+        checkCacheRef.current.set(fingerprint, resolvedResult);
+      }
+
+      setContractCheckResult(resolvedResult);
+    } catch {
+      if (mountedRef.current) {
         setContractCheckResult(fallbackResult);
       }
-    } catch {
-      setContractCheckResult(fallbackResult);
     } finally {
       window.clearTimeout(timeoutId);
-      setIsCheckingContract(false);
+      if (checkAbortRef.current === controller) {
+        checkAbortRef.current = null;
+      }
+      checkInFlightRef.current = false;
+      if (mountedRef.current) {
+        setIsCheckingContract(false);
+      }
     }
 
     void trackUsageEvent(
@@ -273,6 +503,7 @@ export const SplitSheetGenerator: React.FC<SplitSheetGeneratorProps> = ({
 
   const removeCollaborator = (id: string) => {
     if (data.collaborators.length <= 1) return;
+    setActiveSmartPreset(null);
     setData((prev) => ({
       ...prev,
       collaborators: prev.collaborators.filter((c) => c.id !== id),
@@ -284,6 +515,9 @@ export const SplitSheetGenerator: React.FC<SplitSheetGeneratorProps> = ({
     field: keyof Collaborator,
     value: string | number
   ) => {
+    if (field === 'publishingShare' || field === 'masterShare') {
+      setActiveSmartPreset(null);
+    }
     setData((prev) => ({
       ...prev,
       collaborators: prev.collaborators.map((c) =>
@@ -293,6 +527,7 @@ export const SplitSheetGenerator: React.FC<SplitSheetGeneratorProps> = ({
   };
 
   const splitEqually = () => {
+    setActiveSmartPreset(null);
     const count = data.collaborators.length;
     if (count === 0) return;
     const base = Math.floor((100 / count) * 100) / 100;
@@ -345,8 +580,6 @@ export const SplitSheetGenerator: React.FC<SplitSheetGeneratorProps> = ({
     const summaryText = generateTextSummary();
     try {
       await navigator.clipboard.writeText(summaryText);
-      setCopiedSummary(true);
-      setTimeout(() => setCopiedSummary(false), 2500);
     } catch {
       const textarea = document.createElement('textarea');
       textarea.value = summaryText;
@@ -356,9 +589,13 @@ export const SplitSheetGenerator: React.FC<SplitSheetGeneratorProps> = ({
       textarea.select();
       document.execCommand('copy');
       document.body.removeChild(textarea);
-      setCopiedSummary(true);
-      setTimeout(() => setCopiedSummary(false), 2500);
     }
+    setCopiedSummary(true);
+    if (copyTimerRef.current !== null) window.clearTimeout(copyTimerRef.current);
+    copyTimerRef.current = window.setTimeout(() => {
+      copyTimerRef.current = null;
+      setCopiedSummary(false);
+    }, 2500);
     void trackUsageEvent(
       'split_sheet_copy',
       'split-sheet',
@@ -404,8 +641,11 @@ export const SplitSheetGenerator: React.FC<SplitSheetGeneratorProps> = ({
     link.href = overviewImage.dataUrl;
     link.download = overviewImage.fileName;
     document.body.appendChild(link);
-    link.click();
-    document.body.removeChild(link);
+    try {
+      link.click();
+    } finally {
+      link.remove();
+    }
     void trackUsageEvent(
       'split_sheet_print',
       'split-sheet',
@@ -567,6 +807,45 @@ export const SplitSheetGenerator: React.FC<SplitSheetGeneratorProps> = ({
                   <span>{preset.label}</span>
                 </button>
               ))}
+            </div>
+
+            {/* Industry Smart Presets (Instant Pub & Master 100% Templates) */}
+            <div className="space-y-2 border-t border-zinc-800/80 pt-3.5">
+              <div className="flex flex-wrap items-baseline justify-between gap-2">
+                <span className="inline-flex items-center gap-1.5 text-[11px] font-semibold text-[#E5C158]">
+                  <SlidersHorizontal className="h-3.5 w-3.5 text-[#D4AF37]" aria-hidden="true" />
+                  <span>{s.smartPresetsLabel}</span>
+                </span>
+                <span className="text-[11px] text-zinc-500">{s.smartPresetsHint}</span>
+              </div>
+
+              <div className="flex flex-wrap items-center gap-2">
+                {(
+                  [
+                    { id: 'producer5050', label: s.smartPresets.producer5050 },
+                    { id: 'beatLease', label: s.smartPresets.beatLease },
+                    { id: 'producerPoints', label: s.smartPresets.producerPoints },
+                    { id: 'threeWayCollab', label: s.smartPresets.threeWayCollab },
+                  ] as const
+                ).map((preset) => {
+                  const isActive = activeSmartPreset === preset.id;
+                  return (
+                    <button
+                      key={preset.id}
+                      type="button"
+                      onClick={() => applySmartPreset(preset.id)}
+                      aria-pressed={isActive}
+                      className={`inline-flex items-center rounded-lg border px-3 py-1.5 text-xs font-semibold transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#D4AF37] whitespace-nowrap ${
+                        isActive
+                          ? 'border-[#D4AF37] bg-[#D4AF37] text-zinc-950'
+                          : 'border-[#D4AF37]/40 bg-[#0B0B0E] text-zinc-200 hover:border-[#D4AF37] hover:text-[#E5C158]'
+                      }`}
+                    >
+                      {preset.label}
+                    </button>
+                  );
+                })}
+              </div>
             </div>
 
             {/* Live Percentage Validation Strip */}
@@ -1048,7 +1327,7 @@ export const SplitSheetGenerator: React.FC<SplitSheetGeneratorProps> = ({
               </div>
 
               <div className="border-b border-zinc-800 pb-4">
-                <p className="font-mono text-xs uppercase tracking-wider text-[#D4AF37]">
+                <p className="font-mono text-xs tracking-wide text-[#D4AF37]">
                   {s.docAgreementHeader}
                 </p>
                 <h2 className="mt-1 font-display text-xl font-bold text-white">
@@ -1240,6 +1519,13 @@ export const SplitSheetGenerator: React.FC<SplitSheetGeneratorProps> = ({
           </motion.div>
         )}
       </AnimatePresence>
+
+      {/* Pre-Sign Ready Check */}
+      <PreSignChecklist
+        checkedIds={activeCheckedIds}
+        onToggleItem={handleToggleChecklistItem}
+        onReset={handleResetChecklist}
+      />
     </section>
   );
 };

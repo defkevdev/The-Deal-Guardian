@@ -22,6 +22,9 @@ import {
 import { ScrollReveal } from './PresentationMotion';
 import { useLanguage } from '../i18n/LanguageContext';
 import { StudioPillarEmblem } from './LuxuryInfographics';
+import { LocalVaultPanel } from './LocalVaultPanel';
+import { RoyaltyAdvanceSimulator } from './RoyaltyAdvanceSimulator';
+import type { VaultScanEntry } from '../utils/localVault';
 
 interface ContractScannerProps {
   contractText: string;
@@ -34,6 +37,10 @@ interface ContractScannerProps {
   errorMessage: string | null;
   onAnalyze: () => void;
   onOpenGuide?: () => void;
+  vaultEntries?: VaultScanEntry[];
+  onOpenVaultEntry?: (entry: VaultScanEntry) => void;
+  onRemoveVaultEntry?: (id: string) => void;
+  onClearVault?: () => void;
 }
 
 const MAX_FILE_SIZE_BYTES = 15 * 1024 * 1024; // 15 MB
@@ -53,11 +60,16 @@ export const ContractScanner: React.FC<ContractScannerProps> = ({
   errorMessage,
   onAnalyze,
   onOpenGuide,
+  vaultEntries = [],
+  onOpenVaultEntry,
+  onRemoveVaultEntry,
+  onClearVault,
 }) => {
   const { locale, t } = useLanguage();
   const s = t.scanner;
 
   const fileInputRef = useRef<HTMLInputElement>(null);
+  const selectedSampleSnapshotRef = useRef<string | null>(null);
   const [isDragging, setIsDragging] = useState(false);
   const [fileError, setFileError] = useState<string | null>(null);
   const [openSampleGroup, setOpenSampleGroup] = useState<SampleContractQuality | null>(null);
@@ -71,12 +83,24 @@ export const ContractScanner: React.FC<ContractScannerProps> = ({
         ? badSamples
         : [];
 
-  // If the user currently has a sample selected and switches UI language, update the pasted sample text seamlessly
+  // Only translate sample text on language switch when the user hasn't modified the sample text
   useEffect(() => {
     if (!selectedSampleId) return;
-    const allSamples = [...goodSamples, ...badSamples];
-    const matched = allSamples.find((item) => item.id === selectedSampleId);
-    if (matched && matched.text !== contractText) {
+    if (
+      selectedSampleSnapshotRef.current !== null &&
+      contractText !== selectedSampleSnapshotRef.current
+    ) {
+      selectedSampleSnapshotRef.current = null;
+      setSelectedSampleId(null);
+      return;
+    }
+
+    const { good, bad } = getSampleContracts(locale);
+    const matched = [...good, ...bad].find((item) => item.id === selectedSampleId);
+    if (!matched) return;
+
+    selectedSampleSnapshotRef.current = matched.text;
+    if (matched.text !== contractText) {
       onContractTextChange(matched.text);
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -87,6 +111,7 @@ export const ContractScanner: React.FC<ContractScannerProps> = ({
   };
 
   const handleSelectSample = (sample: SampleContract) => {
+    selectedSampleSnapshotRef.current = sample.text;
     onContractTextChange(sample.text);
     if (uploadedFile) {
       onFileChange(null);
@@ -121,6 +146,7 @@ export const ContractScanner: React.FC<ContractScannerProps> = ({
       const reader = new FileReader();
       reader.onload = () => {
         const result = typeof reader.result === 'string' ? reader.result : '';
+        selectedSampleSnapshotRef.current = null;
         onContractTextChange(result);
         onFileChange(null);
         setSelectedSampleId(null);
@@ -483,7 +509,10 @@ export const ContractScanner: React.FC<ContractScannerProps> = ({
               value={contractText}
               onChange={(e) => {
                 onContractTextChange(e.target.value);
-                if (selectedSampleId) setSelectedSampleId(null);
+                if (selectedSampleId || selectedSampleSnapshotRef.current !== null) {
+                  selectedSampleSnapshotRef.current = null;
+                  setSelectedSampleId(null);
+                }
               }}
               disabled={isAnalyzing}
               placeholder={s.textareaPlaceholder}
@@ -534,6 +563,21 @@ export const ContractScanner: React.FC<ContractScannerProps> = ({
           </div>
         </div>
       </div>
+
+      {/* Local Vault / Recent Scans (Browser-only history & comparison) */}
+      {onOpenVaultEntry && onRemoveVaultEntry && onClearVault && (
+        <LocalVaultPanel
+          entries={vaultEntries}
+          onOpenEntry={onOpenVaultEntry}
+          onRemoveEntry={onRemoveVaultEntry}
+          onClearAll={onClearVault}
+          collapsible={vaultEntries.length === 0}
+          defaultOpen={vaultEntries.length > 0}
+        />
+      )}
+
+      {/* Client-side Royalty & Advance Simulator */}
+      <RoyaltyAdvanceSimulator collapsible defaultOpen={false} />
 
       {/* Concise Studio Pillar Overview */}
       <ScrollReveal>

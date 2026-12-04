@@ -40,6 +40,9 @@ export interface TranslationBundle {
     copyEmail: string;
     copiedEmail: string;
     sendEmail: string;
+    youtubeLabel: string;
+    youtubeBadge: string;
+    openYoutube: string;
   };
   apiErrors: {
     serverErrorPrefix: string;
@@ -293,6 +296,47 @@ export interface TranslationBundle {
       copiedBtn: string;
       hintText: string;
     };
+    verdictCard: {
+      triggerBtn: string;
+      modalTitle: string;
+      modalSubtitle: string;
+      privacyNotice: string;
+      ratioLabel: string;
+      ratioPortrait: string;
+      ratioSquare: string;
+      downloadBtn: string;
+      generatingBtn: string;
+      closeBtn: string;
+      cardEyebrow: string;
+      cardScoreLabel: string;
+      cardRedFlags: string;
+      cardYellowFlags: string;
+      cardDisclaimer: string;
+      statusDescLow: string;
+      statusDescMedium: string;
+      statusDescHigh: string;
+      cardUrl: string;
+    };
+    executiveBar: {
+      barAria: string;
+      fairnessLabel: string;
+      redLabel: string;
+      yellowLabel: string;
+      jumpToEmailBtn: string;
+    };
+    sourceHighlight: {
+      viewBtn: string;
+      activeBtn: string;
+      sectionTitle: string;
+      sectionSubtitle: string;
+      clearBtn: string;
+      activeFlagPrefix: string;
+      matchedHint: string;
+      approxHint: string;
+      noMatchHint: string;
+      pdfOnlyNotice: string;
+      noTextNotice: string;
+    };
   };
   splitSheet: {
     eyebrow: [string, string, string];
@@ -328,6 +372,14 @@ export interface TranslationBundle {
     rolePresets: string[];
     quickRolesLabel: string;
     quickRoleButtons: Array<{ presetIndex: number; label: string }>;
+    smartPresetsLabel: string;
+    smartPresetsHint: string;
+    smartPresets: {
+      producer5050: string;
+      beatLease: string;
+      producerPoints: string;
+      threeWayCollab: string;
+    };
     resetFormBtn: string;
     checkContractBtn: string;
     checkingContractBtn: string;
@@ -386,6 +438,74 @@ export interface TranslationBundle {
       fallbackSong: string;
       fallbackArtist: string;
     };
+  };
+  royaltySimulator: {
+    sectionTitle: string;
+    sectionSubtitle: string;
+    toggleOpenBtn: string;
+    toggleCloseBtn: string;
+    currencyLabel: string;
+    rateLabel: string;
+    rateUnitSuffix: string;
+    presetsLabel: string;
+    presets: {
+      majorTrap: string;
+      fair5050: string;
+      indie85: string;
+    };
+    streamsLabel: string;
+    shareLabel: string;
+    advanceLabel: string;
+    expensesLabel: string;
+    netPayoutTitle: string;
+    stillRecoupingBadge: string;
+    recoupedReadyBadge: string;
+    zeroPayoutNote: string;
+    recoupProgressLabel: string;
+    grossRevenueRow: string;
+    artistEarnedRow: string;
+    lessRecoupRow: string;
+    remainingDebtRow: string;
+    breakEvenRow: string;
+    streamsUnit: string;
+    unreachableLabel: string;
+    rateDisclaimer: string;
+  };
+  localVault: {
+    title: string;
+    subtitle: string;
+    privacyNote: string;
+    toggleShowBtn: string;
+    toggleHideBtn: string;
+    emptyState: string;
+    savedCountSuffix: string;
+    activeLabel: string;
+    openBtn: string;
+    compareSelectBtn: string;
+    compareSelectedBtn: string;
+    compareWithActiveBtn: string;
+    deleteBtnAria: string;
+    clearAllBtn: string;
+    confirmClearBtn: string;
+    cancelClearBtn: string;
+    sourcePdf: string;
+    sourceText: string;
+    scoreLabel: string;
+    redLabel: string;
+    yellowLabel: string;
+    compareCardTitle: string;
+    compareCloseBtn: string;
+    olderDraftLabel: string;
+    newerDraftLabel: string;
+    scoreChangeLabel: string;
+    redChangeLabel: string;
+    yellowChangeLabel: string;
+    resolvedRisksLabel: string;
+    persistingRisksLabel: string;
+    newRisksLabel: string;
+    noResolvedRisks: string;
+    noNewRisks: string;
+    pickTwoHint: string;
   };
   donation: {
     triggerBtn: string;
@@ -536,6 +656,20 @@ export interface TranslationBundle {
     errUpdateStatus: string;
     errDeleteDonation: string;
   };
+  preSignChecklist: {
+    eyebrow: string;
+    title: string;
+    subtitle: string;
+    progressLabel: string;
+    readyLabel: string;
+    resetBtn: string;
+    completeBanner: string;
+    items: Array<{
+      id: string;
+      title: string;
+      detail: string;
+    }>;
+  };
 }
 
 export const TRANSLATIONS: Record<Locale, TranslationBundle> = {
@@ -586,13 +720,16 @@ export const TRANSLATIONS: Record<Locale, TranslationBundle> = {
     },
     contactModal: {
       title: 'Contact Us',
-      subtitle: 'ติดต่อสอบถาม เสนอแนะฟีเจอร์ หรือแจ้งปัญหาการใช้งานได้ที่ Instagram ด้านล่าง',
+      subtitle: 'ติดต่อสอบถาม เสนอแนะฟีเจอร์ หรือติดตามอัปเดตได้ที่ Instagram และ YouTube ด้านล่าง',
       closeAria: 'ปิดหน้าต่างติดต่อ',
       emailLabel: 'Instagram',
       founderBadge: '(Founder)',
       copyEmail: 'คัดลอกลิงก์',
       copiedEmail: 'คัดลอกลิงก์แล้ว',
       sendEmail: 'เปิด Instagram',
+      youtubeLabel: 'YouTube',
+      youtubeBadge: '(Official Channel)',
+      openYoutube: 'เปิด YouTube',
     },
     apiErrors: {
       serverErrorPrefix: 'เกิดข้อผิดพลาดจากเซิร์ฟเวอร์',
@@ -927,6 +1064,50 @@ export const TRANSLATIONS: Record<Locale, TranslationBundle> = {
         copiedBtn: 'คัดลอกแล้ว',
         hintText: 'แก้ไขตัวเลขหรือชื่อคู่สัญญาในกล่องข้อความด้านล่างได้ทันทีก่อนกดคัดลอก',
       },
+      verdictCard: {
+        triggerBtn: 'ดาวน์โหลดการ์ดสรุป',
+        modalTitle: 'Deal Verdict Card',
+        modalSubtitle: 'การ์ดสรุปคะแนนความแฟร์สำหรับแชร์บนโซเชียลมีเดีย (ไม่มีข้อมูลสัญญาส่วนตัว)',
+        privacyNotice:
+          'Privacy First: รูปภาพนี้แสดงเฉพาะคะแนน Fairness Score, สถานะ และจำนวนจุดเสี่ยงเท่านั้น ไม่มีข้อความสัญญา ชื่อคู่สัญญา หรือไฟล์แนบใดๆ',
+        ratioLabel: 'สัดส่วนภาพ',
+        ratioPortrait: '1080 × 1350 (แนวตั้ง / IG)',
+        ratioSquare: '1080 × 1080 (สี่เหลี่ยม 1:1)',
+        downloadBtn: 'ดาวน์โหลด PNG',
+        generatingBtn: 'กำลังสร้างการ์ด...',
+        closeBtn: 'ปิดหน้าต่าง',
+        cardEyebrow: 'Deal Verdict Summary',
+        cardScoreLabel: 'Fairness Score',
+        cardRedFlags: 'Red Flags',
+        cardYellowFlags: 'Yellow Flags',
+        cardDisclaimer:
+          'หมายเหตุ: เป็นการประเมินความเสี่ยงเบื้องต้นเพื่อช่วยเตรียมเจรจา ไม่ใช่คำปรึกษาทางกฎหมาย',
+        statusDescLow: 'เงื่อนไขโดยรวมสมดุลใกล้เคียงมาตรฐานอุตสาหกรรม ตรวจรายละเอียดปลีกย่อยก่อนลงนาม',
+        statusDescMedium: 'พบเงื่อนไขที่ควรเจรจาปรับแก้บางจุด แนะนำให้ส่ง Counter-Offer ก่อนเซ็นสัญญา',
+        statusDescHigh: 'พบเงื่อนไขเสียเปรียบชัดเจน ไม่แนะนำให้ลงนามก่อนปรับแก้ข้อสัญญาหลัก',
+        cardUrl: 'https://the-deal-guardian.ai.studio/',
+      },
+      executiveBar: {
+        barAria: 'สรุปคะแนนสัญญาแบบย่อ',
+        fairnessLabel: 'Fairness',
+        redLabel: 'Red Flags',
+        yellowLabel: 'Yellow Flags',
+        jumpToEmailBtn: 'ไปที่อีเมลเจรจา',
+      },
+      sourceHighlight: {
+        viewBtn: 'ดูข้อความต้นฉบับ',
+        activeBtn: 'กำลังไฮไลต์ต้นฉบับ',
+        sectionTitle: 'ข้อความสัญญาต้นฉบับ (Source Contract)',
+        sectionSubtitle: 'แสดงข้อความสัญญาที่คุณนำเข้าพร้อมไฮไลต์จุดที่อ้างอิง',
+        clearBtn: 'ล้างไฮไลต์',
+        activeFlagPrefix: 'กำลังชี้ตำแหน่ง:',
+        matchedHint: 'พบช่วงข้อความที่ตรงกับข้อสัญญาอ้างอิงและไฮไลต์แล้ว',
+        approxHint: 'ไฮไลต์วรรคที่มีเนื้อหาใกล้เคียงกับข้อสัญญาอ้างอิงมากที่สุด',
+        noMatchHint: 'ไม่พบคำตรงตัวในข้อความต้นฉบับ กรุณาตรวจสอบหัวข้อสัญญาด้วยตนเอง',
+        pdfOnlyNotice:
+          'รายงานนี้วิเคราะห์จากไฟล์ PDF ที่อัปโหลด จึงไม่มีข้อความดิบสำหรับเลื่อนไฮไลต์อัตโนมัติ (รองรับการไฮไลต์เมื่อวางข้อความสัญญาหรืออัปโหลดไฟล์ .TXT)',
+        noTextNotice: 'ไม่พบข้อความสัญญาต้นฉบับสำหรับแสดงผล',
+      },
     },
     splitSheet: {
       eyebrow: [
@@ -980,6 +1161,14 @@ export const TRANSLATIONS: Record<Locale, TranslationBundle> = {
         { presetIndex: 2, label: '+ Mix/Master' },
         { presetIndex: 3, label: '+ Lyricist' },
       ],
+      smartPresetsLabel: 'สูตรลัดสัดส่วนวงการเพลง (Smart Presets):',
+      smartPresetsHint: 'กดเพื่อปรับสัดส่วน Publishing และ Master ให้รวมครบ 100% ทันที',
+      smartPresets: {
+        producer5050: 'Producer 50 / Artist 50',
+        beatLease: 'Beat Lease (Producer 50 Pub / 0 Master)',
+        producerPoints: 'Producer Points (50 Pub / 20 Master)',
+        threeWayCollab: 'ร่วมงาน 3 คน (40 / 40 / 20)',
+      },
       resetFormBtn: 'รีเซ็ตฟอร์ม',
       checkContractBtn: 'เช็กกับข้อสัญญา',
       checkingContractBtn: 'กำลังเทียบกับข้อสัญญา...',
@@ -1040,6 +1229,77 @@ export const TRANSLATIONS: Record<Locale, TranslationBundle> = {
         fallbackSong: '[ยังไม่ได้ระบุชื่อเพลง]',
         fallbackArtist: '[ไม่ระบุศิลปินหลัก]',
       },
+    },
+    royaltySimulator: {
+      sectionTitle: 'Royalty & Advance Simulator',
+      sectionSubtitle:
+        'จำลองยอดสตรีม เปอร์เซ็นต์ส่วนแบ่ง เงิน Advance และค่าใช้จ่ายที่หักคืน (Recoupment) เพื่อดูเงินสุทธิที่จะถึงมือจริง',
+      toggleOpenBtn: 'เปิดเครื่องคิดเลขจำลองรายได้',
+      toggleCloseBtn: 'ซ่อนเครื่องคิดเลข',
+      currencyLabel: 'สกุลเงินแสดงผล',
+      rateLabel: 'เรตเฉลี่ยต่อสตรีม (DSP)',
+      rateUnitSuffix: '/ สตรีม',
+      presetsLabel: 'ตัวอย่างเทียบเคียง:',
+      presets: {
+        majorTrap: 'สัญญาค่าย 18% (ติดหัก MV & Advance)',
+        fair5050: 'ดีลพาร์ตเนอร์ 50/50',
+        indie85: 'ศิลปินอิสระ 85%',
+      },
+      streamsLabel: 'ยอดสตรีมสมมติ (Streams)',
+      shareLabel: 'ส่วนแบ่งของศิลปิน (%)',
+      advanceLabel: 'เงิน Advance (หักคืนจากค่าลิขสิทธิ์)',
+      expensesLabel: 'ค่าโปรโมต / MV / Recoupable Expenses',
+      netPayoutTitle: 'ยอดเงิน Royalty สุทธิที่ถึงมือจริง (หลังหัก Recoupment)',
+      stillRecoupingBadge: 'ยังติดหัก Advance / Recoupment — รับเงินสุทธิ 0',
+      recoupedReadyBadge: 'คืนทุน Recoupment แล้ว — เริ่มรับเงินเข้ากระเป๋า',
+      zeroPayoutNote:
+        'ส่วนแบ่งที่ทำได้ยังไม่พอชดเชยเงิน Advance และค่าใช้จ่ายที่ตกลงหักคืน ยอดโอน Royalty รอบนี้จึงยังเป็น 0',
+      recoupProgressLabel: 'ความคืบหน้าการหักคืน Recoupment',
+      grossRevenueRow: 'รายได้สตรีมมิ่งรวมทั้งหมด (Gross 100%)',
+      artistEarnedRow: 'ยอดตามสัดส่วนของศิลปินก่อนหักหนี้',
+      lessRecoupRow: 'หัก Advance + ค่าใช้จ่าย Recoupment',
+      remainingDebtRow: 'ยอดคงค้างที่ยังต้องหักต่อ (Unrecouped Balance)',
+      breakEvenRow: 'ยอดสตรีมขั้นต่ำเพื่อเริ่มคืนทุน (Break-Even)',
+      streamsUnit: 'สตรีม',
+      unreachableLabel: 'ไม่สามารถคืนทุนได้ที่ส่วนแบ่ง 0%',
+      rateDisclaimer:
+        'หมายเหตุ: เป็นการจำลองเบื้องต้นบนเบราว์เซอร์ (อัตราอ้างอิง 1 USD ≈ 34 THB) ตัวเลขจริงขึ้นอยู่กับประเทศผู้ฟัง แพลตฟอร์ม และแพ็กเกจสมาชิก',
+    },
+    localVault: {
+      title: 'Local Vault · ประวัติสแกนล่าสุด',
+      subtitle: 'บันทึกผลการวิเคราะห์สูงสุด 5 รายการล่าสุดไว้ในเครื่องของคุณเพื่อเปิดดูหรือเทียบเวอร์ชันสัญญา',
+      privacyNote: 'เก็บเฉพาะใน localStorage ของเบราว์เซอร์นี้เท่านั้น ไม่ส่งข้อมูลไปยังเซิร์ฟเวอร์',
+      toggleShowBtn: 'เปิดดูประวัติ & เทียบร่างสัญญา',
+      toggleHideBtn: 'ซ่อน Local Vault',
+      emptyState: 'ยังไม่มีประวัติการสแกนในเครื่องนี้ ผลการสแกนครั้งถัดไปจะถูกบันทึกไว้ที่นี่โดยอัตโนมัติ',
+      savedCountSuffix: 'รายการล่าสุด',
+      activeLabel: 'กำลังเปิดดูอยู่',
+      openBtn: 'เปิดดูรายงาน',
+      compareSelectBtn: 'เลือกเทียบ',
+      compareSelectedBtn: 'เลือกเทียบแล้ว',
+      compareWithActiveBtn: 'เทียบกับฉบับที่เปิดอยู่',
+      deleteBtnAria: 'ลบรายการนี้ออกจากประวัติ',
+      clearAllBtn: 'ล้างประวัติทั้งหมด',
+      confirmClearBtn: 'ยืนยันล้างทั้งหมด',
+      cancelClearBtn: 'ยกเลิก',
+      sourcePdf: 'ไฟล์ PDF',
+      sourceText: 'ข้อความสัญญา',
+      scoreLabel: 'Fairness',
+      redLabel: 'Red Flags',
+      yellowLabel: 'Yellow Flags',
+      compareCardTitle: 'เปรียบเทียบความเปลี่ยนแปลงระหว่างร่างสัญญา',
+      compareCloseBtn: 'ปิดการเทียบ',
+      olderDraftLabel: 'ร่างก่อนหน้า (Baseline)',
+      newerDraftLabel: 'ร่างล่าสุด / ฉบับเปรียบเทียบ',
+      scoreChangeLabel: 'การเปลี่ยนคะแนน Fairness',
+      redChangeLabel: 'จุดเสี่ยง Red Flags',
+      yellowChangeLabel: 'จุดระวัง Yellow Flags',
+      resolvedRisksLabel: 'จุดเสี่ยงที่ถูกแก้ไข / หายไปจากร่างล่าสุด',
+      persistingRisksLabel: 'จุดเสี่ยงที่ยังคงค้างอยู่',
+      newRisksLabel: 'จุดเสี่ยงที่เพิ่มเข้ามาใหม่',
+      noResolvedRisks: 'ยังไม่พบจุดเสี่ยงเดิมที่ลดลงระหว่าง 2 ร่างนี้',
+      noNewRisks: 'ไม่มี Red Flag ใหม่เพิ่มขึ้น',
+      pickTwoHint: 'เลือก 2 รายการเพื่อดูผลเทียบ Fairness Score และความเปลี่ยนแปลงของ Red Flags',
     },
     donation: {
       triggerBtn: 'Support / Donation',
@@ -1211,6 +1471,37 @@ export const TRANSLATIONS: Record<Locale, TranslationBundle> = {
       errUpdateStatus: 'ไม่สามารถอัปเดตสถานะสลิปได้',
       errDeleteDonation: 'ไม่สามารถลบรายการโดเนทได้',
     },
+    preSignChecklist: {
+      eyebrow: 'Pre-Sign Ready Check',
+      title: 'เช็กลิสต์ก่อนตัดสินใจเซ็นสัญญา',
+      subtitle: 'ตรวจสอบ 4 จุดสำคัญให้ครบถ้วนก่อนจรดปากกาเซ็นข้อตกลงหรือส่งมอบสิทธิ์',
+      progressLabel: 'ความคืบหน้าการตรวจสอบ',
+      readyLabel: 'ตรวจสอบครบทุกหัวข้อแล้ว',
+      resetBtn: 'รีเซ็ต',
+      completeBanner: 'ตรวจสอบครบ 4/4 รายการแล้ว — พร้อมสำหรับการทบทวนขั้นสุดท้ายก่อนลงนาม',
+      items: [
+        {
+          id: 'term_renewal',
+          title: 'ตรวจระยะเวลาสิ้นสุดและเงื่อนไขการต่ออายุสัญญาแล้ว',
+          detail: 'มั่นใจว่ามีวันหมดอายุชัดเจน ไม่ติดกับดักตลอดชีพ (In Perpetuity) หรือต่ออายุอัตโนมัติฝ่ายเดียว',
+        },
+        {
+          id: 'money_killfee',
+          title: 'ตกลงเรื่อง Kill Fee, ค่าใช้จ่าย และการหักเงินชัดเจนแล้ว',
+          detail: 'กำหนดรอบจ่ายเงิน (เช่น Net-30), ค่าชดเชยหากยกเลิกงาน และเพดานค่าใช้จ่ายที่นำมาหักได้',
+        },
+        {
+          id: 'flags_counter',
+          title: 'ตรวจสอบจุด Red / Yellow Flags และร่างข้อโต้แย้ง (Counter-Offer) แล้ว',
+          detail: 'ทบทวนข้อสัญญาความเสี่ยงสูงทั้งหมดและเตรียมข้อความต่อรองส่งให้คู่สัญญาเรียบร้อย',
+        },
+        {
+          id: 'split_contract',
+          title: 'ยืนยันสัดส่วน Split Sheet ครบ 100% และตรงกับข้อสัญญาแล้ว',
+          detail: 'ยอดรวม Publishing 100% และ Master 100% ครบทุกคน และไม่ขัดแย้งกับเงื่อนไขสัญญาหลัก',
+        },
+      ],
+    },
   },
 
   en: {
@@ -1260,13 +1551,16 @@ export const TRANSLATIONS: Record<Locale, TranslationBundle> = {
     },
     contactModal: {
       title: 'Contact Us',
-      subtitle: 'Have questions, feature ideas, or feedback? Reach us directly on Instagram below.',
+      subtitle: 'Have questions, feature ideas, or feedback? Reach us on Instagram or YouTube below.',
       closeAria: 'Close contact modal',
       emailLabel: 'Instagram',
       founderBadge: '(Founder)',
       copyEmail: 'Copy Link',
       copiedEmail: 'Link Copied',
       sendEmail: 'Open Instagram',
+      youtubeLabel: 'YouTube',
+      youtubeBadge: '(Official Channel)',
+      openYoutube: 'Open YouTube',
     },
     apiErrors: {
       serverErrorPrefix: 'Server error',
@@ -1601,6 +1895,50 @@ export const TRANSLATIONS: Record<Locale, TranslationBundle> = {
         copiedBtn: 'Copied',
         hintText: 'You can edit names or percentages below before copying into your email or chat.',
       },
+      verdictCard: {
+        triggerBtn: 'Download Verdict Card',
+        modalTitle: 'Deal Verdict Card',
+        modalSubtitle: 'High-resolution social share card with zero private contract details.',
+        privacyNotice:
+          'Privacy First: Only the Fairness Score, risk status, and flag counts appear on this image—never contract text, file names, or party names.',
+        ratioLabel: 'Aspect Ratio',
+        ratioPortrait: '1080 × 1350 (Portrait / IG)',
+        ratioSquare: '1080 × 1080 (Square 1:1)',
+        downloadBtn: 'Download PNG',
+        generatingBtn: 'Rendering Card...',
+        closeBtn: 'Close',
+        cardEyebrow: 'Deal Verdict Summary',
+        cardScoreLabel: 'Fairness Score',
+        cardRedFlags: 'Red Flags',
+        cardYellowFlags: 'Yellow Flags',
+        cardDisclaimer:
+          'Note: Preliminary deal-risk screening for negotiation prep only — not formal legal advice.',
+        statusDescLow: 'Terms align closely with balanced creator standards. Confirm minor details before signing.',
+        statusDescMedium: 'Several clauses warrant revision. Send a counter-offer on flagged points before signing.',
+        statusDescHigh: 'Materially one-sided terms detected. Do not sign until core rights and payment clauses are revised.',
+        cardUrl: 'https://the-deal-guardian.ai.studio/',
+      },
+      executiveBar: {
+        barAria: 'Executive contract summary bar',
+        fairnessLabel: 'Fairness',
+        redLabel: 'Red Flags',
+        yellowLabel: 'Yellow Flags',
+        jumpToEmailBtn: 'Jump to Email',
+      },
+      sourceHighlight: {
+        viewBtn: 'View Source Clause',
+        activeBtn: 'Highlighting Source',
+        sectionTitle: 'Source Contract Text',
+        sectionSubtitle: 'Your submitted contract text with referenced risk clauses highlighted',
+        clearBtn: 'Clear Highlight',
+        activeFlagPrefix: 'Focused Clause:',
+        matchedHint: 'Matched and highlighted the referenced clause in your contract text.',
+        approxHint: 'Highlighted the closest matching paragraph in your contract text.',
+        noMatchHint: 'No verbatim phrase match found in the pasted text; inspect nearby clauses.',
+        pdfOnlyNotice:
+          'This scan analyzed an uploaded PDF file directly, so plain-text highlighting is unavailable (source highlighting works with pasted text or .TXT uploads).',
+        noTextNotice: 'No source contract text is available to display.',
+      },
     },
     splitSheet: {
       eyebrow: [
@@ -1654,6 +1992,14 @@ export const TRANSLATIONS: Record<Locale, TranslationBundle> = {
         { presetIndex: 2, label: '+ Mix/Master' },
         { presetIndex: 3, label: '+ Lyricist' },
       ],
+      smartPresetsLabel: 'Industry Smart Presets:',
+      smartPresetsHint: 'Apply balanced 100% Publishing & Master splits in one click',
+      smartPresets: {
+        producer5050: 'Producer 50 / Artist 50',
+        beatLease: 'Beat Lease (Producer 50 Pub / 0 Master)',
+        producerPoints: 'Producer Points (50 Pub / 20 Master)',
+        threeWayCollab: '3-Way Track (40 / 40 / 20)',
+      },
       resetFormBtn: 'Reset Form',
       checkContractBtn: 'Check Against Contract',
       checkingContractBtn: 'Checking Contract...',
@@ -1714,6 +2060,77 @@ export const TRANSLATIONS: Record<Locale, TranslationBundle> = {
         fallbackSong: '[Untitled Track]',
         fallbackArtist: '[Unspecified Artist]',
       },
+    },
+    royaltySimulator: {
+      sectionTitle: 'Royalty & Advance Simulator',
+      sectionSubtitle:
+        'Adjust projected streams, royalty percentage, advance, and recoupable expenses to calculate real-time artist payout.',
+      toggleOpenBtn: 'Open Royalty & Advance Simulator',
+      toggleCloseBtn: 'Hide Simulator',
+      currencyLabel: 'Display Currency',
+      rateLabel: 'Blended DSP Rate',
+      rateUnitSuffix: '/ stream',
+      presetsLabel: 'Quick Scenarios:',
+      presets: {
+        majorTrap: '18% Deal (MV & Advance Recoup)',
+        fair5050: 'Balanced 50/50 Split',
+        indie85: 'Independent 85% Distro',
+      },
+      streamsLabel: 'Projected Streams',
+      shareLabel: 'Artist Royalty Share (%)',
+      advanceLabel: 'Recoupable Advance',
+      expensesLabel: 'Recoupable Expenses (MV / Marketing / Studio)',
+      netPayoutTitle: 'Net Royalty Payout to Artist (After Recoupment)',
+      stillRecoupingBadge: 'Unrecouped — Net Royalty Payout is 0',
+      recoupedReadyBadge: 'Recouped — Positive Royalty Payable',
+      zeroPayoutNote:
+        'Your royalty earnings have not yet covered the advance and recoupable costs, so payable royalties remain 0.',
+      recoupProgressLabel: 'Recoupment Payback Progress',
+      grossRevenueRow: 'Gross Streaming Revenue (100%)',
+      artistEarnedRow: 'Your Gross Royalty Share (Before Debt)',
+      lessRecoupRow: 'Less: Advance + Recoupable Costs',
+      remainingDebtRow: 'Remaining Unrecouped Balance',
+      breakEvenRow: 'Streams Required to Break Even',
+      streamsUnit: 'streams',
+      unreachableLabel: 'Cannot recoup at 0% share',
+      rateDisclaimer:
+        'Client-side estimate only (reference FX: 1 USD ≈ 34 THB). Actual DSP payouts vary by territory, tier, and platform.',
+    },
+    localVault: {
+      title: 'Local Vault · Recent Scans',
+      subtitle: 'Stores your latest 5 scans locally in this browser to reopen or compare contract revisions.',
+      privacyNote: 'Saved exclusively in your browser localStorage — never uploaded to any server.',
+      toggleShowBtn: 'Open Recent Scans & Compare',
+      toggleHideBtn: 'Hide Local Vault',
+      emptyState: 'No saved scans in this browser yet. Future analyses will appear here automatically.',
+      savedCountSuffix: 'saved',
+      activeLabel: 'Currently Viewing',
+      openBtn: 'Open Report',
+      compareSelectBtn: 'Select to Compare',
+      compareSelectedBtn: 'Selected',
+      compareWithActiveBtn: 'Compare with Current',
+      deleteBtnAria: 'Remove entry from Local Vault',
+      clearAllBtn: 'Clear History',
+      confirmClearBtn: 'Confirm Clear All',
+      cancelClearBtn: 'Cancel',
+      sourcePdf: 'PDF File',
+      sourceText: 'Contract Text',
+      scoreLabel: 'Fairness',
+      redLabel: 'Red Flags',
+      yellowLabel: 'Yellow Flags',
+      compareCardTitle: 'Contract Draft Comparison',
+      compareCloseBtn: 'Close Comparison',
+      olderDraftLabel: 'Earlier Draft (Baseline)',
+      newerDraftLabel: 'Newer Draft / Comparison',
+      scoreChangeLabel: 'Fairness Score Change',
+      redChangeLabel: 'Red Flags Change',
+      yellowChangeLabel: 'Yellow Flags Change',
+      resolvedRisksLabel: 'Resolved / Removed Red Flags',
+      persistingRisksLabel: 'Persisting Red Flags',
+      newRisksLabel: 'Newly Flagged Risks',
+      noResolvedRisks: 'No prior Red Flags were eliminated between these two drafts.',
+      noNewRisks: 'No new Red Flags introduced.',
+      pickTwoHint: 'Select 2 saved scans to compare Fairness Score and Red Flag changes side-by-side.',
     },
     donation: {
       triggerBtn: 'Support / Donation',
@@ -1885,6 +2302,37 @@ export const TRANSLATIONS: Record<Locale, TranslationBundle> = {
       errUpdateStatus: 'Unable to update donation status.',
       errDeleteDonation: 'Unable to delete donation record.',
     },
+    preSignChecklist: {
+      eyebrow: 'Pre-Sign Ready Check',
+      title: 'Pre-Sign Verification Checklist',
+      subtitle: 'Confirm these four core safeguards before signing any agreement or releasing masters.',
+      progressLabel: 'Readiness Progress',
+      readyLabel: 'All Checkpoints Verified',
+      resetBtn: 'Reset',
+      completeBanner: 'All 4/4 checkpoints verified — ready for final review before signing.',
+      items: [
+        {
+          id: 'term_renewal',
+          title: 'Verified term length, end date, and renewal clauses',
+          detail: 'Confirmed a clear expiration window with no hidden In Perpetuity or unilateral auto-renewal traps.',
+        },
+        {
+          id: 'money_killfee',
+          title: 'Confirmed Kill Fee, recoupment caps, and deductions',
+          detail: 'Locked in clear payout timelines (e.g., Net-30), cancellation compensation, and allowable cost caps.',
+        },
+        {
+          id: 'flags_counter',
+          title: 'Reviewed Red / Yellow Flags and prepared Counter-Offers',
+          detail: 'Inspected every flagged clause and drafted clear counter-proposals ready to send.',
+        },
+        {
+          id: 'split_contract',
+          title: 'Confirmed 100% Split Sheet matches the contract terms',
+          detail: 'Both Publishing and Master shares total 100% and align with your agreement.',
+        },
+      ],
+    },
   },
 
   zh: {
@@ -1934,13 +2382,16 @@ export const TRANSLATIONS: Record<Locale, TranslationBundle> = {
     },
     contactModal: {
       title: '联系我们 (Contact Us)',
-      subtitle: '如有疑问、功能建议或使用反馈，欢迎通过下方 Instagram 与我们联系',
+      subtitle: '如有疑问、功能建议或使用反馈，欢迎通过下方 Instagram 或 YouTube 与我们联系',
       closeAria: '关闭联系窗口',
       emailLabel: 'Instagram',
       founderBadge: '(Founder)',
       copyEmail: '复制链接',
       copiedEmail: '已复制链接',
       sendEmail: '打开 Instagram',
+      youtubeLabel: 'YouTube',
+      youtubeBadge: '(Official Channel)',
+      openYoutube: '打开 YouTube',
     },
     apiErrors: {
       serverErrorPrefix: '服务器错误',
@@ -2272,6 +2723,50 @@ export const TRANSLATIONS: Record<Locale, TranslationBundle> = {
         copiedBtn: '已复制',
         hintText: '复制前可直接在下方文本框内微调人名、年限或百分比。',
       },
+      verdictCard: {
+        triggerBtn: '下载裁决卡',
+        modalTitle: 'Deal Verdict Card',
+        modalSubtitle: '高清社交分享卡片（仅展示评分摘要，绝不含任何合约隐私内容）',
+        privacyNotice:
+          '隐私优先：图片中仅显示 Fairness Score 评分、风险等级与风险条数，绝不会包含合约正文、文件名或签约方名称。',
+        ratioLabel: '画幅比例',
+        ratioPortrait: '1080 × 1350（竖版 / IG）',
+        ratioSquare: '1080 × 1080（方形 1:1）',
+        downloadBtn: '立即下载 PNG',
+        generatingBtn: '正在生成卡片...',
+        closeBtn: '关闭窗口',
+        cardEyebrow: 'Deal Verdict Summary',
+        cardScoreLabel: 'Fairness Score',
+        cardRedFlags: 'Red Flags',
+        cardYellowFlags: 'Yellow Flags',
+        cardDisclaimer:
+          '声明：本结果仅为谈判准备阶段的初步风险评估，不构成正式法律意见。',
+        statusDescLow: '整体条款较为均衡，建议签字前再次核对细节日期与结算说明。',
+        statusDescMedium: '存在若干需谈判修改的条款，建议先提出 Counter-Offer 后再行签署。',
+        statusDescHigh: '检测到明显不对等或高风险条款，强烈建议修改核心权利条款后再考虑签署。',
+        cardUrl: 'https://the-deal-guardian.ai.studio/',
+      },
+      executiveBar: {
+        barAria: '合约评估悬浮摘要栏',
+        fairnessLabel: 'Fairness',
+        redLabel: 'Red Flags',
+        yellowLabel: 'Yellow Flags',
+        jumpToEmailBtn: '跳转谈判邮件',
+      },
+      sourceHighlight: {
+        viewBtn: '查看合约原文',
+        activeBtn: '正在高亮原文',
+        sectionTitle: '合约原文内容 (Source Contract)',
+        sectionSubtitle: '展示您输入的合约文本并高亮对应风险条款',
+        clearBtn: '清除高亮',
+        activeFlagPrefix: '当前定位条款：',
+        matchedHint: '已在合约原文中定位并高亮对应条款片段。',
+        approxHint: '已为您高亮最接近该风险描述的合约段落。',
+        noMatchHint: '原文中未匹配到完全一致字样，请对照附近条款核对。',
+        pdfOnlyNotice:
+          '本次检测基于直接上传的 PDF 文件，暂无纯文本原文可用于自动滚动高亮（粘贴合约文本或上传 .TXT 文件时支持原文高亮）。',
+        noTextNotice: '暂无可供显示的合约原文文本。',
+      },
     },
     splitSheet: {
       eyebrow: [
@@ -2325,6 +2820,14 @@ export const TRANSLATIONS: Record<Locale, TranslationBundle> = {
         { presetIndex: 2, label: '+ Mix/Master' },
         { presetIndex: 3, label: '+ Lyricist' },
       ],
+      smartPresetsLabel: '行业常用分成模板 (Smart Presets)：',
+      smartPresetsHint: '一键将 Publishing 与 Master 比例自动锁定为 100%',
+      smartPresets: {
+        producer5050: 'Producer 50 / Artist 50',
+        beatLease: 'Beat Lease (Producer 50 Pub / 0 Master)',
+        producerPoints: '制作人版税 (50 Pub / 20 Master)',
+        threeWayCollab: '三人合作分成 (40 / 40 / 20)',
+      },
       resetFormBtn: '重置表单',
       checkContractBtn: '比对合约条款',
       checkingContractBtn: '正在比对合约...',
@@ -2384,6 +2887,77 @@ export const TRANSLATIONS: Record<Locale, TranslationBundle> = {
         fallbackSong: '[未填写歌名]',
         fallbackArtist: '[未指定艺人]',
       },
+    },
+    royaltySimulator: {
+      sectionTitle: '版税与预付款模拟器 (Royalty & Advance Simulator)',
+      sectionSubtitle:
+        '通过滑块或数字实时调整播放量、分成比例、预付款 (Advance) 与可抵扣成本，测算艺人实际到手净收益。',
+      toggleOpenBtn: '打开版税与预付款模拟器',
+      toggleCloseBtn: '收起模拟器',
+      currencyLabel: '显示币种',
+      rateLabel: '流媒体平均单次播放收益',
+      rateUnitSuffix: '/ 次播放',
+      presetsLabel: '快速场景参考：',
+      presets: {
+        majorTrap: '18% 合约（MV 与预付款抵扣）',
+        fair5050: '对等 50/50 合作',
+        indie85: '独立发行 85%',
+      },
+      streamsLabel: '预估播放量 (Streams)',
+      shareLabel: '艺人分成比例 (%)',
+      advanceLabel: '预付款 Advance（需从版税中抵扣）',
+      expensesLabel: '可抵扣推广/制作费用 (Recoupable Expenses)',
+      netPayoutTitle: '抵扣回本后实际可结算净版税 (Net Royalty Payout)',
+      stillRecoupingBadge: '尚未抵扣回本 — 当前结算净版税为 0',
+      recoupedReadyBadge: '已抵扣回本 — 开始产生实际结算收益',
+      zeroPayoutNote:
+        '按当前比例生成的版税尚未覆盖预付款与可抵扣费用，因此本期实际可结算版税仍为 0。',
+      recoupProgressLabel: '成本抵扣回本进度',
+      grossRevenueRow: '流媒体总流水收入 (100% Gross)',
+      artistEarnedRow: '扣款前艺人应得毛版税',
+      lessRecoupRow: '扣除：Advance 预付款 + 可抵扣费用',
+      remainingDebtRow: '尚未回本余额 (Unrecouped Balance)',
+      breakEvenRow: '预计回本所需最低播放量 (Break-Even)',
+      streamsUnit: '次播放',
+      unreachableLabel: '分成比例为 0% 时无法回本',
+      rateDisclaimer:
+        '仅供本地前端测算参考（参考汇率 1 USD ≈ 34 THB），实际结算受地区、平台及会员类型影响。',
+    },
+    localVault: {
+      title: 'Local Vault · 本地扫描历史',
+      subtitle: '在您的浏览器本地保存最近 5 次合约审查记录，便于随时回看或对比修订版差异。',
+      privacyNote: '仅保存在本机浏览器的 localStorage 中，绝不上传至服务器。',
+      toggleShowBtn: '查看扫描历史与版本对比',
+      toggleHideBtn: '收起 Local Vault',
+      emptyState: '本机暂无历史审查记录。完成下次合约分析后将自动保存于此。',
+      savedCountSuffix: '条记录',
+      activeLabel: '当前查看',
+      openBtn: '打开报告',
+      compareSelectBtn: '选择对比',
+      compareSelectedBtn: '已选对比',
+      compareWithActiveBtn: '与当前报告对比',
+      deleteBtnAria: '从本地历史中删除该条记录',
+      clearAllBtn: '清空历史记录',
+      confirmClearBtn: '确认清空',
+      cancelClearBtn: '取消',
+      sourcePdf: 'PDF 文件',
+      sourceText: '合约文本',
+      scoreLabel: 'Fairness',
+      redLabel: 'Red Flags',
+      yellowLabel: 'Yellow Flags',
+      compareCardTitle: '合约修订前后对比分析',
+      compareCloseBtn: '关闭对比',
+      olderDraftLabel: '早期版本 (Baseline)',
+      newerDraftLabel: '较新版本 / 对比版本',
+      scoreChangeLabel: 'Fairness Score 变化',
+      redChangeLabel: '高风险 Red Flags 变化',
+      yellowChangeLabel: '留意项 Yellow Flags 变化',
+      resolvedRisksLabel: '已解决 / 消除的风险条款',
+      persistingRisksLabel: '依然存在的风险条款',
+      newRisksLabel: '新增出现的风险条款',
+      noResolvedRisks: '这两版草稿之间暂未检测到已消除的旧风险。',
+      noNewRisks: '未新增新的 Red Flag 风险。',
+      pickTwoHint: '选择 2 条记录即可并排对比 Fairness Score 与风险点增减情况。',
     },
     donation: {
       triggerBtn: '支持 / 捐赠',
@@ -2553,6 +3127,37 @@ export const TRANSLATIONS: Record<Locale, TranslationBundle> = {
       slipCloseBtn: '关闭',
       errUpdateStatus: '无法更新捐赠状态',
       errDeleteDonation: '无法删除捐赠记录',
+    },
+    preSignChecklist: {
+      eyebrow: 'Pre-Sign Ready Check',
+      title: '签约前最终确认清单',
+      subtitle: '在正式签署合约或确认母带版权归属前，逐项核对以下 4 个核心安全要点。',
+      progressLabel: '核查准备进度',
+      readyLabel: '全部项目已核对完成',
+      resetBtn: '重置勾选',
+      completeBanner: '已完成 4/4 项核心核查 — 可放心进入最终签字前复核阶段。',
+      items: [
+        {
+          id: 'term_renewal',
+          title: '已核对合约期限、终止日期与续约条款',
+          detail: '确认具备明确的到期时间，避免陷入永久有效（In Perpetuity）或单方面自动续约陷阱。',
+        },
+        {
+          id: 'money_killfee',
+          title: '已明确 Kill Fee、结算账期与费用扣除上限',
+          detail: '约定清晰的付款周期（如 Net-30）、项目中途取消补偿金以及可扣除成本范围。',
+        },
+        {
+          id: 'flags_counter',
+          title: '已复查所有 Red / Yellow Flags 并准备好反制话术',
+          detail: '确认每处高风险与注意条款均已备好具体的 Counter-Offer 修改方案。',
+        },
+        {
+          id: 'split_contract',
+          title: '已确认 Split Sheet 比例满 100% 且与合约条文一致',
+          detail: '词曲 Publishing 与母带 Master 分成合计均为 100%，并与主合约条款无冲突。',
+        },
+      ],
     },
   },
 };
